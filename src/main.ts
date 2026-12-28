@@ -1,7 +1,7 @@
 import { Haptics } from './Haptics';
 import { Sound } from './Sound';
 import { BubbleType } from './BubbleType';
-import { FIRST_MOON, FIRST_POOL, LEVELS } from './levels';
+import { FIRST_MOON, FIRST_POOL, FIRST_VOLCANO, LEVELS } from './levels';
 import { hint } from './solve';
 import { Progress, starsFor } from './Progress';
 import { aim, angleBetween, CELLS, forecast, parseLevel, PlanetEvent, PlanetSim, PlanetTrack, parseWorld, World } from './Planet';
@@ -132,6 +132,11 @@ function apply(event: PlanetEvent) {
         sound.grow(stage ?? BubbleType.Red);
         return;
     }
+    if (event.kind === 'erupt') {
+        view.erupt(event.cell);
+        sound.erupt();
+        return;
+    }
     view.pop(event.cell, chain);
     lastPop = event.cell;
     bloomed.add(event.cell);
@@ -154,7 +159,7 @@ function beginStep() {
     ({ tracks, events } = sim.step());
     elapsed = 0;
     const wasFinale = finale;
-    finale = sim.isClear() && events.length > 0;
+    finale = sim.isClear() && events.some(e => e.kind === 'pop');
     if (finale !== wasFinale) view.setCloseUp(finale);
     if (finale && speed === 1) sound.holdBreath(STEP_MS / FINALE_SPEED / 1000);
     view.setBullets(sim.state, sim.bullets);
@@ -183,6 +188,7 @@ function afterChange() {
     if (busy()) return;
     sim.endTurn();
     view.setMoon(sim.world);
+    view.rearm();
     setTimeout(() => { if (!busy()) $('chain').style.opacity = '0'; }, 900);
     if (sim.isClear()) finish(true);
     else if (tapsLeft === 0) finish(false);
@@ -413,14 +419,17 @@ function showHome() {
     $('sound').setAttribute('aria-pressed', String(progress.soundOn));
 }
 
+const HEADINGS = new Map([[FIRST_POOL, 'Whirlpools'], [FIRST_MOON, 'Moon'], [FIRST_VOLCANO, 'Volcanoes']]);
+
 function showLevels() {
     $('levels-count').textContent = `${progress.totalStars()} of ${LEVELS.length * 3} stars. Match par, without hints or undo, for all three.`;
     const grid = $('levels-grid');
     grid.replaceChildren();
     LEVELS.forEach((level, i) => {
-        if (i === FIRST_POOL || i === FIRST_MOON) {
+        const section = HEADINGS.get(i);
+        if (section) {
             const heading = document.createElement('h3');
-            heading.textContent = i === FIRST_POOL ? 'Whirlpools' : 'Moon';
+            heading.textContent = section;
             grid.append(heading);
         }
         const best = progress.best(i);

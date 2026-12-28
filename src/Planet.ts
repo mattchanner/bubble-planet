@@ -96,8 +96,13 @@ export const ORBIT: readonly number[] = (() => {
 })();
 
 /** Everything on a planet besides its bubbles. `moon` is a place on the orbit, or null for none. */
-export interface World { readonly pools: Pools; readonly moon: number | null }
-const PLAIN: World = { pools: new Set(), moon: null };
+export interface World {
+    readonly pools: Pools;
+    readonly moon: number | null;
+    /** Cells that swallow bullets. The first to hit one each turn makes it fire four of its own. */
+    readonly volcanoes: ReadonlySet<number>;
+}
+const PLAIN: World = { pools: new Set(), moon: null, volcanoes: new Set() };
 
 export function moonCell({ moon }: World): number | null {
     return moon === null ? null : ORBIT[moon];
@@ -126,21 +131,22 @@ export function parseLevel(faces: Partial<Record<Face, string>>): PlanetState {
 }
 
 export function parseWorld({ faces, moon = null }: { faces: Partial<Record<Face, string>>; moon?: number | null }): World {
-    return { pools: parsePools(faces), moon };
+    return { pools: cellsMarked(faces, 'o'), moon, volcanoes: cellsMarked(faces, 'v') };
 }
 
-function parsePools(faces: Partial<Record<Face, string>>): Pools {
-    return new Set(FACE_NAMES.flatMap(face => [...(faces[face] ?? '.........')]).flatMap((ch, cell) => (ch === 'o' ? [cell] : [])));
+function cellsMarked(faces: Partial<Record<Face, string>>, mark: string): ReadonlySet<number> {
+    return new Set(FACE_NAMES.flatMap(face => [...(faces[face] ?? '.........')]).flatMap((ch, cell) => (ch === mark ? [cell] : [])));
 }
 
 export interface PlanetBullet extends Heading { readonly id: number; stepsLeft: number }
-export interface PlanetEvent { kind: 'grow' | 'pop'; cell: number }
+export interface PlanetEvent { kind: 'grow' | 'pop' | 'erupt'; cell: number }
 export interface PlanetTrack { id: number; from: Heading; to: number; ended: boolean; bounced: boolean }
 
 /** The same rules as the flat game, on a surface with no edges. */
 export class PlanetSim {
     bullets: PlanetBullet[] = [];
     private nextId = 1;
+    private readonly erupted = new Set<number>();
 
     constructor(public state: PlanetState, public world: World = PLAIN) {}
 
@@ -161,9 +167,16 @@ export class PlanetSim {
             const from = { cell: bullet.cell, direction: bullet.direction };
             const to = advance(from, this.world);
             const hit = this.state[to.cell] !== null;
-            const ended = hit || bullet.stepsLeft <= 1;
+            const volcano = this.world.volcanoes.has(to.cell);
+            const ended = hit || volcano || bullet.stepsLeft <= 1;
             tracks.push({ id: bullet.id, from, to: to.cell, ended, bounced: to.cell === from.cell });
             if (hit) events.push(this.hit(to.cell));
+            else if (volcano) {
+                if (this.erupted.has(to.cell)) continue;
+                this.erupted.add(to.cell);
+                this.fire(to.cell);
+                events.push({ kind: 'erupt', cell: to.cell });
+            }
             else if (!ended) survivors.push({ ...bullet, ...to, stepsLeft: bullet.stepsLeft - 1 });
         }
         this.bullets = [...survivors, ...this.bullets];
@@ -171,7 +184,10 @@ export class PlanetSim {
     }
 
     /** Once the chain has run: whatever moves between taps, moves. */
-    endTurn() { this.world = nextTurn(this.world); }
+    endTurn() {
+        this.world = nextTurn(this.world);
+        this.erupted.clear();
+    }
 
     /** Runs the chain out. Returns how many bubbles popped. */
     settle(): number {
@@ -187,10 +203,14 @@ export class PlanetSim {
             return { kind: 'grow', cell };
         }
         this.state[cell] = null;
+        this.fire(cell);
+        return { kind: 'pop', cell };
+    }
+
+    private fire(cell: number) {
         for (let direction = 0; direction < 4; direction++) {
             this.bullets.push({ id: this.nextId++, cell, direction, stepsLeft: REACH });
         }
-        return { kind: 'pop', cell };
     }
 }
 
@@ -236,6 +256,7 @@ export function firstAhead(state: PlanetState, from: Heading, steps: number, wor
         at = advance(at, world);
         if (at.cell !== ignore && state[at.cell] !== null) return at.cell;
         path.push(at.cell);
+        if (world.volcanoes.has(at.cell)) return null;
     }
     return null;
 }

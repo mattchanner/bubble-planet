@@ -61,6 +61,12 @@ export class Sound {
         this.tone(260, 0.14, 'triangle', 0.2, 2.2);
     }
 
+    /** A volcano going off: a low rumble under a hiss. */
+    erupt() {
+        this.noise(0.35, 0.16);
+        this.tone(110, 0.4, 'sawtooth', 0.14, 0.45);
+    }
+
     /** The nth star landing. */
     star(n: number) {
         this.tone(chainNote(4 + n * 2), 0.3, 'triangle', 0.22, 1);

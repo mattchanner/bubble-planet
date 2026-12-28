@@ -26,6 +26,7 @@ and writes the site to `build/`.
 - The small planet shows the side you cannot see. Tap it to go there.
 - Hint rings a good next tap in gold, or tells you if it is time to undo.
 - The moon moves on one place after each tap. Bullets that reach it bounce straight back.
+- Volcanoes swallow bullets. The first to hit one after each tap makes it erupt, sending out four of its own.
 - Three stars for clearing a level at par, two for one tap over, one beyond that. Hint and Undo cap it at two.
 - The front page's planet blooms as you clear levels. Progress is kept in your browser.
 - Add `#3` to the address to open level 3.

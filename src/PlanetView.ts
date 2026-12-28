@@ -125,7 +125,11 @@ export class PlanetView {
     private readonly flowers = new Map<number, THREE.Group>();
     private readonly pools = new Map<number, THREE.Mesh>();
     private readonly swirl = swirlTexture();
-    private world: World = { pools: new Set(), moon: null };
+    private readonly volcanoes = new Map<number, { group: THREE.Group; lava: THREE.Mesh }>();
+    private world: World = { pools: new Set(), moon: null, volcanoes: new Set() };
+    private readonly hot = new THREE.MeshBasicMaterial({ color: 0xff9a1f });
+    private readonly ember = new THREE.MeshBasicMaterial({ color: 0xff5a1f });
+    private readonly cold = new THREE.MeshBasicMaterial({ color: 0x3a2340 });
     private readonly moon = new THREE.Group();
     private readonly moonNext = new THREE.Group();
     /** How far round its orbit the moon is drawn, in places. It glides to where the world says. */
@@ -206,6 +210,9 @@ export class PlanetView {
         this.pools.clear();
         for (const cell of world.pools) this.addPool(cell);
         this.tiles.forEach((tile, cell) => { tile.visible = !world.pools.has(cell); });
+        for (const { group } of this.volcanoes.values()) this.planet.remove(group);
+        this.volcanoes.clear();
+        for (const cell of world.volcanoes) this.addVolcano(cell);
         this.setMoon(world, true);
         state.forEach((stage, cell) => { if (stage !== null) this.addBubble(cell, stage); });
         for (const cell of bloomed) this.addBloom(cell);
@@ -239,6 +246,29 @@ export class PlanetView {
             this.planet.add(mesh);
         }
         this.addBloom(cell);
+    }
+
+    /** Throws up lava. The crater stays dark until `rearm`. */
+    erupt(cell: number) {
+        const { group, lava } = this.volcanoes.get(cell)!;
+        lava.material = this.cold;
+        if (!this.calm) this.kick = Math.min(1, this.kick + 0.5);
+        const out = v3(CELLS[cell].centre).normalize();
+        for (let i = 0; i < 18; i++) {
+            const mesh = new THREE.Mesh(this.bead, i % 3 === 0 ? this.ember : this.hot);
+            mesh.position.copy(group.position).addScaledVector(out, 0.5);
+            mesh.scale.setScalar(0.07 + Math.random() * 0.11);
+            const velocity = new THREE.Vector3().randomDirection().multiplyScalar(1.8).addScaledVector(out, 5);
+            this.particles.push({ mesh, velocity, age: 0 });
+            this.planet.add(mesh);
+        }
+        this.wake();
+    }
+
+    /** Volcanoes are ready again for the next tap. */
+    rearm() {
+        for (const { lava } of this.volcanoes.values()) lava.material = this.hot;
+        this.wake();
     }
 
     /** Places bullets partway along their steps. `fraction` runs from 0 to 1. */
@@ -316,7 +346,7 @@ export class PlanetView {
     }
 
     addBloom(cell: number) {
-        if (this.flowers.has(cell) || this.pools.has(cell)) return;
+        if (this.flowers.has(cell) || this.pools.has(cell) || this.volcanoes.has(cell)) return;
         const out = v3(CELLS[cell].centre).normalize();
         const flowers = new THREE.Group();
         const side = v3(CELLS[cell].directions[0]);
@@ -607,6 +637,32 @@ export class PlanetView {
             this.tiles.push(land);
             this.planet.add(land);
         });
+    }
+
+    private addVolcano(cell: number) {
+        const group = new THREE.Group();
+        const rock = new THREE.MeshToonMaterial({ color: 0x8a5a63, gradientMap: this.shades });
+        const cone = new THREE.CylinderGeometry(0.32, 0.74, 0.44, 14);
+        const body = new THREE.Mesh(cone, rock);
+        const rim = new THREE.Mesh(cone, this.outline);
+        rim.scale.setScalar(1.09);
+        body.position.y = rim.position.y = 0.18;
+        const lava = new THREE.Mesh(this.ball, this.hot);
+        lava.position.y = 0.4;
+        lava.scale.set(0.29, 0.1, 0.29);
+        group.add(rim, body, lava);
+        // Lava running down the sides, so it reads as a volcano from any side.
+        for (let i = 0; i < 3; i++) {
+            const angle = i * Math.PI * 2 / 3 + 0.5;
+            const run = new THREE.Mesh(this.bead, this.ember);
+            run.position.set(Math.cos(angle) * 0.47, 0.27, Math.sin(angle) * 0.47);
+            run.scale.set(0.1, 0.13, 0.1);
+            group.add(run);
+        }
+        group.position.copy(onPlanet(v3(CELLS[cell].centre)));
+        group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v3(CELLS[cell].centre).normalize());
+        this.volcanoes.set(cell, { group, lava });
+        this.planet.add(group);
     }
 
     private addPool(cell: number) {

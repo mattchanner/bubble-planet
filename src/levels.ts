@@ -3,7 +3,7 @@ import { Face } from './Planet';
 export interface PlanetLevel {
     readonly name: string;
     readonly tip: string;
-    /** Nine cells a side: b, y, g and r are bubbles, o is a whirlpool. */
+    /** Nine cells a side: b, y, g and r are bubbles, o is a whirlpool, v is a volcano. */
     readonly faces: Partial<Record<Face, string>>;
     /** Where on its orbit the moon starts, if there is one. No bubble may sit on the equator with it. */
     readonly moon?: number;
@@ -16,6 +16,8 @@ export interface PlanetLevel {
 export const FIRST_POOL = 14;
 /** Where the levels with a moon begin. */
 export const FIRST_MOON = 21;
+/** Where the levels with volcanoes begin. */
+export const FIRST_VOLCANO = 28;
 
 export const LEVELS: readonly PlanetLevel[] = [
     {
@@ -129,5 +131,33 @@ export const LEVELS: readonly PlanetLevel[] = [
     {
         name: 'Total eclipse', tip: 'Plan where the moon will be, not where it is.',
         faces: { F: '..r......', B: '.g....byr', L: '......g..', U: '.......gr', D: '...g.gy.b' }, moon: 2, par: 4, taps: 6,
+    },
+    {
+        name: 'Eruption', tip: 'A bullet that hits a volcano sets it off, and it fires four more.',
+        faces: { F: '....r....', R: '....v....', U: '.....r...' }, par: 1, taps: 2,
+    },
+    {
+        name: 'Hot springs', tip: 'A volcano erupts once each tap, however many bullets hit it.',
+        faces: { F: '....v....', B: '.v..rg...', L: '....b....', U: '..r...y..', D: '..y.gg...' }, par: 2, taps: 3,
+    },
+    {
+        name: 'Rumble', tip: 'Volcanoes stop bullets too, so they can shelter what is behind them.',
+        faces: { F: '..r......', R: '.g......b', L: '...v..rg.', D: '......g..' }, par: 2, taps: 3,
+    },
+    {
+        name: 'Smoke signals', tip: 'A dark crater has gone off. It is ready again for your next tap.',
+        faces: { F: '.....y...', R: '.vg..g...', B: '.....b...', L: '.yr......', U: '...g....g', D: '...g...v.' }, par: 3, taps: 4,
+    },
+    {
+        name: 'Ring of fire', tip: 'One volcano can set off another.',
+        faces: { F: '..y..b..g', R: '...gbvb..', B: '....g....', L: '..r..b...', U: '..v..v...', D: '........r' }, par: 3, taps: 4,
+    },
+    {
+        name: 'Lava flow', tip: 'Look at what lines up with each volcano before you tap.',
+        faces: { R: '..b..g.vg', B: 'yv...y.yg', U: 'g.by.....', D: 'r....vg..' }, par: 4, taps: 6,
+    },
+    {
+        name: 'Big bang', tip: 'Every volcano you can reach is worth four bullets.',
+        faces: { F: '...b.....', R: '..v..vg..', B: 'g.gybb.r.', L: 'y........', U: '.vy.....v', D: '...gyb...' }, par: 4, taps: 6,
     },
 ];
