@@ -1,0 +1,73 @@
+@font-face { font-family: 'BubbleBlast'; src: url('/fonts/alloy.otf') format('opentype'); font-display: swap; }
+@font-face { font-family: 'Fredoka'; src: url('/fonts/Fredoka.ttf') format('truetype'); font-weight: 300 700; font-display: swap; }
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+    margin: 0;
+    height: 100dvh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    background: linear-gradient(#150c3a, #4a2a8c);
+    color: #fff;
+    font-family: 'Fredoka', system-ui, sans-serif;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+}
+
+#space { position: fixed; inset: 0; cursor: grab; touch-action: none; }
+#space.dragging { cursor: grabbing; }
+#space canvas { display: block; }
+
+/* Everything but the buttons lets drags through to the planet. */
+.top, #tip, #chain { position: relative; pointer-events: none; }
+
+.top { display: flex; justify-content: space-between; width: min(100%, 640px); padding: 14px 20px 0; }
+.top div { display: flex; flex-direction: column; }
+.top strong { font-size: 1.3rem; }
+.top span { opacity: 0.85; }
+.taps { align-items: center; }
+.taps strong { font-size: 2.6rem; line-height: 1; }
+
+#tip { max-width: 34ch; margin: 10px 16px; font-size: 1.05rem; text-align: center; line-height: 1.35; }
+
+#chain {
+    font-family: 'BubbleBlast', 'Fredoka', sans-serif;
+    font-size: clamp(2.2rem, 10vw, 3.6rem);
+    -webkit-text-stroke: 0.14em #1b1145;
+    paint-order: stroke fill;
+    opacity: 0;
+    transition: opacity 300ms;
+}
+
+footer { position: fixed; bottom: 14px; display: flex; gap: 6px; max-width: 100%; padding: 0 10px; }
+
+button {
+    padding: 11px 15px;
+    border: 0;
+    border-radius: 18px;
+    background: #231663;
+    color: #fff;
+    font: 600 1rem 'Fredoka', system-ui, sans-serif;
+    cursor: pointer;
+}
+button:hover:not(:disabled) { background: #3a2791; }
+button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+button:disabled { opacity: 0.45; cursor: default; }
+
+#result {
+    position: fixed;
+    bottom: 80px;
+    width: min(92%, 380px);
+    padding: 16px 20px 20px;
+    border-radius: 24px;
+    background: rgba(52, 35, 138, 0.96);
+    text-align: center;
+}
+#result h1 { margin: 0; font: 400 2rem 'BubbleBlast', 'Fredoka', sans-serif; }
+#result p { margin: 8px 0 14px; }
+#result button { background: #ffd23f; color: #1b1145; font-size: 1.3rem; padding: 10px 26px; }
+#result button:hover { background: #ffe27a; }

@@ -1,0 +1,276 @@
+import { Haptics } from './Haptics';
+import { Sound } from './Sound';
+import { BubbleType } from './BubbleType';
+import { LEVELS } from './levels';
+import { aim, CELLS, parseLevel, PlanetEvent, PlanetSim, PlanetTrack } from './Planet';
+import { PlanetView } from './PlanetView';
+import './planet.css';
+
+const STEP_MS = 165;
+const FAST_FORWARD = 4;
+/** A press that moves further than this is a spin, not a tap. */
+const DRAG_PX = 8;
+const HOLD_MS = 350;
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const space = $('space');
+const view = new PlanetView(space);
+const sound = new Sound(false);
+const haptics = new Haptics(true);
+
+let levelIndex = Math.min(LEVELS.length - 1, Math.max(0, Number(location.hash.slice(1)) - 1 || 0));
+let sim = new PlanetSim([]);
+let tapsLeft = 0;
+let bloomed = new Set<number>();
+let history: Array<{ state: PlanetSim['state']; tapsLeft: number; bloomed: Set<number> }> = [];
+let tracks: PlanetTrack[] = [];
+let events: PlanetEvent[] = [];
+let elapsed = 0;
+let speed = 1;
+let chain = 0;
+let bestChain = 0;
+let over = false;
+let follow = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** A word of praise for a long chain, or null for an ordinary one. */
+function chainPraise(pops: number): string | null {
+    if (pops >= 12) return 'Unbelievable!';
+    if (pops >= 8) return 'Amazing!';
+    if (pops >= 5) return 'Great!';
+    return null;
+}
+
+const busy = () => tracks.length > 0;
+
+function start(index: number) {
+    levelIndex = index;
+    window.history.replaceState(null, '', `#${index + 1}`);
+    const level = LEVELS[index];
+    sim = new PlanetSim(parseLevel(level.faces));
+    tapsLeft = level.taps;
+    bloomed = new Set();
+    history = [];
+    bestChain = 0;
+    reset();
+}
+
+/** Redraws after the planet changed other than by a tap. */
+function reset() {
+    tracks = [];
+    events = [];
+    over = false;
+    $('result').hidden = true;
+    view.setChasing(false);
+    view.load(sim.state, bloomed);
+    showHud();
+}
+
+function showHud(message?: string) {
+    const level = LEVELS[levelIndex];
+    const left = sim.state.filter(s => s !== null).length;
+    $('name').textContent = `${levelIndex + 1}. ${level.name}`;
+    $('left').textContent = `${left} ${left === 1 ? 'bubble' : 'bubbles'} left`;
+    $('taps').textContent = String(tapsLeft);
+    $('taps-label').textContent = tapsLeft === 1 ? 'tap left' : 'taps left';
+    $('tip').textContent = message ?? (busy() ? 'Tap to speed up' : level.tip);
+    $<HTMLButtonElement>('undo').disabled = busy() || history.length === 0 || sim.isClear();
+    $<HTMLButtonElement>('prev').disabled = levelIndex === 0;
+    $<HTMLButtonElement>('next').disabled = levelIndex === LEVELS.length - 1;
+}
+
+function tap(cell: number) {
+    if (over || busy() || tapsLeft === 0 || sim.state[cell] === null) return;
+    history.push({ state: [...sim.state], tapsLeft, bloomed: new Set(bloomed) });
+    tapsLeft--;
+    chain = 0;
+    speed = 1;
+    view.showAim([], []);
+    apply(sim.tap(cell)!);
+    if (!sim.isSettled()) {
+        view.setChasing(follow);
+        beginStep();
+    }
+    afterChange();
+}
+
+function apply(event: PlanetEvent) {
+    if (event.kind === 'grow') {
+        const stage = sim.state[event.cell] as BubbleType | null;
+        // Hit twice in one step and popped by the second: the pop is on its way.
+        if (stage !== null) view.grow(event.cell, stage);
+        sound.grow(stage ?? BubbleType.Red);
+        return;
+    }
+    view.pop(event.cell);
+    bloomed.add(event.cell);
+    sound.pop(chain);
+    haptics.pop(chain);
+    chain++;
+    bestChain = Math.max(bestChain, chain);
+    if (chain >= 2) {
+        const banner = $('chain');
+        banner.textContent = `${chainPraise(chain) ?? 'Chain'} ×${chain}`;
+        banner.style.opacity = '1';
+    }
+}
+
+function beginStep() {
+    ({ tracks, events } = sim.step());
+    elapsed = 0;
+    view.setBullets(sim.state, sim.bullets);
+}
+
+function finishStep() {
+    for (const track of tracks) {
+        if (track.ended) view.endBullet(track.id);
+        // Life comes back wherever a bullet flies over bare ground.
+        if (sim.state[track.to] === null) {
+            bloomed.add(track.to);
+            view.addBloom(track.to);
+        }
+    }
+    const arrived = events;
+    tracks = [];
+    events = [];
+    arrived.forEach(apply);
+    if (!sim.isSettled()) beginStep();
+    afterChange();
+}
+
+function afterChange() {
+    showHud();
+    if (busy()) return;
+    view.setChasing(false);
+    setTimeout(() => { if (!busy()) $('chain').style.opacity = '0'; }, 900);
+    if (sim.isClear()) finish(true);
+    else if (tapsLeft === 0) finish(false);
+}
+
+function finish(won: boolean) {
+    over = true;
+    const level = LEVELS[levelIndex];
+    const used = level.taps - tapsLeft;
+    const last = levelIndex === LEVELS.length - 1;
+    if (won) {
+        // The whole planet comes into flower, spreading from the last pop.
+        CELLS.forEach((_, cell) => setTimeout(() => { if (over && sim.isClear()) view.addBloom(cell); }, 200 + cell * 18));
+        sound.win();
+        haptics.win();
+    } else {
+        sound.lose();
+    }
+    setTimeout(() => {
+        if (!over) return;
+        $('result-title').textContent = won ? 'In full bloom!' : 'Out of taps';
+        $('result-text').textContent = won
+            ? `${used} ${used === 1 ? 'tap' : 'taps'}, par ${level.par}. Longest chain ${bestChain}.`
+            : `It can be done in ${level.par}.`;
+        $('result-go').textContent = !won ? 'Try again' : last ? 'Back to the first planet' : 'Next planet';
+        $('result').hidden = false;
+        view.wake();
+    }, won ? 1300 : 700);
+}
+
+view.onFrame = dt => {
+    if (!busy()) return false;
+    elapsed += dt * speed;
+    while (busy() && elapsed >= STEP_MS) {
+        const over = elapsed - STEP_MS;
+        finishStep();
+        elapsed = over;
+    }
+    if (busy()) view.moveBullets(tracks, elapsed / STEP_MS);
+    return true;
+};
+
+// --- Input ------------------------------------------------------------------------------
+
+function preview(cell: number | null) {
+    if (busy() || over) return;
+    const { paths, targets } = cell === null ? { paths: [], targets: [] } : aim(sim.state, cell);
+    view.showAim(paths, targets);
+    const unique = [...new Set(targets)];
+    const hidden = unique.filter(c => view.isHidden(c)).length;
+    showHud(unique.length === 0 ? undefined
+        : `Would hit ${unique.length} ${unique.length === 1 ? 'bubble' : 'bubbles'}${hidden ? `, ${hidden} out of sight` : ''}`);
+}
+
+let press: { id: number; x: number; y: number; cell: number | null; spinning: boolean; held: boolean; timer: number } | null = null;
+let hovered: number | null = null;
+
+space.addEventListener('pointerdown', e => {
+    if (press) return;
+    sound.unlock();
+    view.wake();
+    space.setPointerCapture(e.pointerId);
+    const cell = view.cellAt(e.clientX, e.clientY);
+    const timer = window.setTimeout(() => {
+        if (!press || press.spinning || e.pointerType === 'mouse') return;
+        press.held = true;
+        preview(cell);
+    }, HOLD_MS);
+    press = { id: e.pointerId, x: e.clientX, y: e.clientY, cell, spinning: false, held: false, timer };
+});
+
+space.addEventListener('pointermove', e => {
+    if (!press) {
+        if (e.pointerType !== 'mouse') return;
+        const cell = view.cellAt(e.clientX, e.clientY);
+        if (cell !== hovered) preview(hovered = cell);
+        view.wake();
+        return;
+    }
+    if (e.pointerId !== press.id) return;
+    const [dx, dy] = [e.clientX - press.x, e.clientY - press.y];
+    if (!press.spinning) {
+        if (Math.hypot(dx, dy) < DRAG_PX) return;
+        press.spinning = true;
+        view.startDrag();
+    }
+    press.x = e.clientX;
+    press.y = e.clientY;
+    view.drag(dx, dy);
+});
+
+const release = (e: PointerEvent) => {
+    if (!press || e.pointerId !== press.id) return;
+    const { spinning, held, cell, timer } = press;
+    clearTimeout(timer);
+    press = null;
+    if (spinning) view.endDrag();
+    else if (held) preview(null);
+    else if (e.type === 'pointerup') {
+        if (busy()) speed = FAST_FORWARD;
+        else if (cell !== null) tap(cell);
+    }
+};
+space.addEventListener('pointerup', release);
+space.addEventListener('pointercancel', release);
+
+window.addEventListener('keydown', e => {
+    const turn = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
+    if (turn) view.quarterTurn(turn[0], turn[1]);
+});
+
+$('undo').onclick = () => {
+    const before = history.pop();
+    if (!before || busy()) return;
+    sim = new PlanetSim(before.state);
+    ({ tapsLeft, bloomed } = before);
+    reset();
+};
+$('restart').onclick = () => start(levelIndex);
+$('prev').onclick = () => start(levelIndex - 1);
+$('next').onclick = () => start(levelIndex + 1);
+$('result-go').onclick = () => start(sim.isClear() ? (levelIndex + 1) % LEVELS.length : levelIndex);
+$('follow').onclick = () => {
+    follow = !follow;
+    $('follow').textContent = `Chase: ${follow ? 'on' : 'off'}`;
+    $('follow').setAttribute('aria-pressed', String(follow));
+    if (busy()) view.setChasing(follow);
+};
+$('follow').textContent = `Chase: ${follow ? 'on' : 'off'}`;
+
+start(levelIndex);
+// For trying things out in the console and in checks.
+Object.assign(window, { planet: { view, tap, busy, state: () => sim.state } });

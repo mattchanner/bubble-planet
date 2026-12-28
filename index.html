@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="icon" href="/favicon.ico" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#150c3a" />
+    <title>Bubble Planet</title>
+  </head>
+  <body>
+    <div id="space"></div>
+    <header class="top">
+      <div><strong id="name"></strong><span id="left"></span></div>
+      <div class="taps"><strong id="taps"></strong><span id="taps-label"></span></div>
+    </header>
+    <p id="tip" aria-live="polite"></p>
+    <div id="chain" aria-hidden="true"></div>
+    <section id="result" hidden>
+      <h1 id="result-title"></h1>
+      <p id="result-text"></p>
+      <button id="result-go"></button>
+    </section>
+    <footer>
+      <button id="prev" aria-label="Previous level">‹</button>
+      <button id="undo">Undo</button>
+      <button id="restart">Restart</button>
+      <button id="follow" aria-pressed="true">Chase: on</button>
+      <button id="next" aria-label="Next level">›</button>
+    </footer>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
