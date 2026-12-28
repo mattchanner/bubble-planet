@@ -8,8 +8,11 @@ const RADII: Record<BubbleType, number> = {
 };
 /** How far between a cube (0) and a ball (1) the planet is. */
 const ROUNDNESS = 0.42;
-/** Turned a little, so three faces show at once. */
-const TILT = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.42, -0.5, 0));
+/** Seen from above or below a corner, three faces show equally, and the opposite view shows the other three. */
+const REST_PITCH = 0.6;
+/** The planet never tips further than this, so its top is always at the top. */
+const MAX_PITCH = 1.1;
+const QUARTER = Math.PI / 2;
 const DOZE_AFTER_MS = 25_000;
 
 const v3 = (v: Vec) => new THREE.Vector3(v.x, v.y, v.z);
@@ -19,7 +22,8 @@ const BUBBLE_COLOURS: Record<BubbleType, string> = {
     [BubbleType.Green]: '#35C41A',
     [BubbleType.Red]: '#E3122B',
 };
-const colourOf = (type: BubbleType) => new THREE.Color(BUBBLE_COLOURS[type]);
+const COLOURS = [BubbleType.Blue, BubbleType.Yellow, BubbleType.Green, BubbleType.Red].map(t => new THREE.Color(BUBBLE_COLOURS[t]));
+const colourOf = (type: BubbleType) => COLOURS[type].clone();
 
 /** Moves a point on the cube onto the plump planet, `lift` above its surface. */
 function onPlanet(p: THREE.Vector3, lift = 0): THREE.Vector3 {
@@ -27,17 +31,25 @@ function onPlanet(p: THREE.Vector3, lift = 0): THREE.Vector3 {
     return p.clone().lerp(out.clone().multiplyScalar(SIZE * 1.22), ROUNDNESS).addScaledVector(out, lift);
 }
 
-/** The 24 square-on orientations of a cube, tilted. The planet always settles on one of these. */
-const RESTS = (() => {
-    const found: THREE.Quaternion[] = [];
-    for (let x = 0; x < 4; x++) for (let y = 0; y < 4; y++) for (let z = 0; z < 4; z++) {
-        const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(x * Math.PI / 2, y * Math.PI / 2, z * Math.PI / 2));
-        if (!found.some(f => Math.abs(f.dot(q)) > 0.999)) found.push(q);
-    }
-    return found.map(q => TILT.clone().multiply(q));
-})();
+/** Which way the planet is turned: `yaw` round its poles, then `pitch` towards the player. */
+interface Pose { yaw: number; pitch: number }
+const HOME: Pose = { yaw: -QUARTER / 2, pitch: REST_PITCH };
 
-interface BubbleView { group: THREE.Group; body: THREE.Mesh<THREE.BufferGeometry, THREE.MeshToonMaterial>; face: THREE.Group; mouths: THREE.Mesh[]; type: BubbleType; radius: number; squash: number; worried: boolean }
+/** The nearest of the eight corner views: four round the top, four round the bottom. */
+function nearestRest({ yaw, pitch }: Pose): Pose {
+    return { yaw: (Math.floor(yaw / QUARTER) + 0.5) * QUARTER, pitch: pitch < 0 ? -REST_PITCH : REST_PITCH };
+}
+
+/** The ground is tinted glass: what is round the back shows through, dimly. */
+const GLASS = { transparent: true, depthWrite: false };
+const ABOUT_FACE = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
+const clampPitch = (pitch: number) => Math.max(-MAX_PITCH, Math.min(MAX_PITCH, pitch));
+
+/** Each side is its own land, in the order F, R, B, L, U, D, so you can tell where you are. */
+const LANDS = [0x4fae78, 0xd98b5a, 0x3f9fb8, 0xc56fa8, 0xc9d2f2, 0x7a68d0].map(c => new THREE.Color(c));
+const ASLEEP = new THREE.Color(0x3d2f80);
+
+interface BubbleView { group: THREE.Group; body: THREE.Mesh<THREE.BufferGeometry, THREE.MeshToonMaterial>; face: THREE.Group; mouths: THREE.Mesh[]; type: BubbleType; radius: number; squash: number; worried: boolean; halo: THREE.Mesh; forecast: BubbleType | 'pop' | null }
 interface Particle { mesh: THREE.Mesh; velocity: THREE.Vector3; age: number }
 
 /** Draws the planet. Knows nothing of the rules: it is told what happened. */
@@ -45,6 +57,8 @@ export class PlanetView {
     private readonly renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     private readonly scene = new THREE.Scene();
     private readonly camera = new THREE.PerspectiveCamera(32, 1, 0.1, 200);
+    /** Looks at the planet from exactly the opposite side. */
+    private readonly farCamera = new THREE.PerspectiveCamera(32, 1, 0.1, 200);
     private readonly planet = new THREE.Group();
     private readonly tiles: THREE.Mesh<THREE.BufferGeometry, THREE.MeshToonMaterial>[] = [];
     private readonly bloom: number[] = CELLS.map(() => 0);
@@ -59,20 +73,26 @@ export class PlanetView {
     private readonly bead = new THREE.SphereGeometry(1, 12, 8);
     private readonly shades: THREE.DataTexture;
     private readonly outline = new THREE.MeshBasicMaterial({ color: INK, side: THREE.BackSide });
+    private readonly glow = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.BackSide });
     private readonly white = new THREE.MeshBasicMaterial({ color: 0xffffff });
     private readonly ink = new THREE.MeshBasicMaterial({ color: INK });
 
-    private target: THREE.Quaternion | null = RESTS[0].clone();
+    private pose: Pose = { ...HOME };
+    private target: Pose | null = null;
+    /** Where to go back to after a chase. */
+    private before: Pose | null = null;
     private chasing = false;
     private dragging = false;
     private readonly spin = new THREE.Vector2();
+    private farBox = { x: 0, y: 0, width: 1, height: 1 };
+    private stars!: THREE.Points;
     private frame = 0;
     private last = 0;
     private lastInput = performance.now();
     /** Called every drawn frame with milliseconds passed. Returns true while the game is moving. */
     onFrame: (dt: number) => boolean = () => false;
 
-    constructor(private readonly host: HTMLElement) {
+    constructor(private readonly host: HTMLElement, private readonly farHost: HTMLElement) {
         // Three flat bands of light, for a cartoon look.
         this.shades = new THREE.DataTexture(new Uint8Array([150, 215, 255]), 3, 1, THREE.RedFormat);
         this.shades.needsUpdate = true;
@@ -82,7 +102,10 @@ export class PlanetView {
         const sun = new THREE.DirectionalLight(0xffffff, 2.2);
         sun.position.set(-6, 9, 12);
         this.scene.add(sun, this.planet);
-        this.planet.quaternion.copy(RESTS[0]);
+        this.renderer.autoClear = false;
+        this.farCamera.position.set(0, 0, -20);
+        this.farCamera.lookAt(0, 0, 0);
+        this.applyPose();
         this.planet.add(this.aimGroup);
         this.addStars();
         this.addGround();
@@ -109,7 +132,7 @@ export class PlanetView {
         this.bloom.fill(0);
         state.forEach((stage, cell) => { if (stage !== null) this.addBubble(cell, stage); });
         for (const cell of bloomed) this.addBloom(cell);
-        this.showAim([], []);
+        this.clearForecast();
         this.wake();
     }
 
@@ -119,7 +142,6 @@ export class PlanetView {
         const b = this.bubbles.get(cell)!;
         b.type = stage;
         b.squash = 1;
-        b.body.material.color.copy(colourOf(stage));
     }
 
     pop(cell: number) {
@@ -182,76 +204,114 @@ export class PlanetView {
 
     /** Bubbles that a bullet is heading for look worried. */
     setBullets(state: PlanetState, bullets: readonly PlanetBullet[]) {
-        const threatened = new Set(bullets.map(b => firstAhead(state, b)));
+        const threatened = new Set(bullets.map(b => firstAhead(state, b, b.stepsLeft)));
         for (const [cell, b] of this.bubbles) b.worried = threatened.has(cell);
     }
 
-    showAim(paths: readonly number[], targets: readonly number[]) {
-        this.aimGroup.clear();
+    /** Shows a tap's bullet paths, and the planet as the tap would leave it: popped bubbles shrink, grown ones glow. */
+    showForecast(cell: number, paths: readonly number[], after: PlanetState) {
+        this.clearForecast();
         for (const cell of new Set(paths)) {
             const dot = new THREE.Mesh(this.bead, this.white);
             dot.position.copy(onPlanet(v3(CELLS[cell].centre), 0.25));
             dot.scale.setScalar(0.12);
             this.aimGroup.add(dot);
         }
-        for (const [cell, b] of this.bubbles) b.worried = targets.includes(cell);
+        for (const [at, b] of this.bubbles) {
+            const stage = after[at];
+            if (stage === b.type) continue;
+            b.worried = true;
+            // The tapped bubble keeps its size when it would pop, so it stays under the pointer.
+            if (stage !== null) b.forecast = stage;
+            else if (at !== cell) b.forecast = 'pop';
+        }
+        this.wake();
+    }
+
+    clearForecast() {
+        this.aimGroup.clear();
+        for (const b of this.bubbles.values()) {
+            b.forecast = null;
+            b.worried = false;
+        }
         this.wake();
     }
 
     // --- Turning ------------------------------------------------------------------------
 
+    /** While chasing, the view follows each pop, then comes back to where it was. */
     setChasing(on: boolean) {
+        if (on === this.chasing) return;
         this.chasing = on;
-        if (!on) this.settle();
+        if (on) this.before = this.target ?? nearestRest(this.pose);
+        else {
+            if (this.before && !this.dragging) this.target = this.before;
+            this.before = null;
+        }
+        this.wake();
     }
 
-    startDrag() { this.dragging = true; this.target = null; this.spin.set(0, 0); this.host.classList.add('dragging'); }
+    /** Back to the view every level starts from. */
+    goHome() {
+        this.target = { ...HOME };
+        this.wake();
+    }
+
+    startDrag() {
+        this.dragging = true;
+        this.target = null;
+        // Having taken over, the player stays where they end up.
+        this.before = null;
+        this.spin.set(0, 0);
+        this.host.classList.add('dragging');
+    }
 
     drag(dx: number, dy: number) {
         const scale = 5 / Math.min(this.host.clientWidth, this.host.clientHeight);
         this.spin.set(dx * scale, dy * scale);
-        this.rotate(this.spin.x, this.spin.y);
+        this.pose = { yaw: this.pose.yaw + this.spin.x, pitch: clampPitch(this.pose.pitch + this.spin.y) };
         this.wake();
     }
 
-    /** Lets go: carries on the way it was flung, to the nearest square-on view. */
+    /** Lets go: carries on a little the way it was flung, to the nearest corner view. */
     endDrag() {
         this.dragging = false;
         this.host.classList.remove('dragging');
-        const now = this.planet.quaternion.clone();
-        this.rotate(this.spin.x * 2, this.spin.y * 2);
-        this.settle();
-        this.planet.quaternion.copy(now);
+        this.target = nearestRest({ yaw: this.pose.yaw + this.spin.x * 2, pitch: this.pose.pitch + this.spin.y * 2 });
         this.wake();
     }
 
-    /** A quarter turn, for the arrow keys. */
+    /** For the arrow keys: round by a quarter turn, or over to the top or bottom. */
     quarterTurn(dx: number, dy: number) {
-        const now = this.planet.quaternion.clone();
-        if (this.target) this.planet.quaternion.copy(this.target);
-        this.planet.quaternion.premultiply(TILT.clone().invert());
-        this.rotate(dx * Math.PI / 2, dy * Math.PI / 2);
-        this.planet.quaternion.premultiply(TILT);
-        this.settle();
-        this.planet.quaternion.copy(now);
+        const from = this.target ?? nearestRest(this.pose);
+        this.target = { yaw: from.yaw + dx * QUARTER, pitch: dy === 0 ? from.pitch : dy * REST_PITCH };
+        this.before = null;
         this.wake();
     }
 
-    private rotate(x: number, y: number) {
-        this.planet.quaternion.premultiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(y, x, 0)));
+    /** Turns to the opposite view, which shows exactly the three sides you could not see. */
+    flip() {
+        const from = this.target ?? nearestRest(this.pose);
+        this.target = { yaw: from.yaw + Math.PI, pitch: -from.pitch };
+        this.before = null;
+        this.wake();
     }
 
-    settle() {
-        const q = this.planet.quaternion;
-        this.target = RESTS.reduce((a, b) => (Math.abs(b.dot(q)) > Math.abs(a.dot(q)) ? b : a)).clone();
+    private applyPose() {
+        this.planet.quaternion.setFromEuler(new THREE.Euler(this.pose.pitch, this.pose.yaw, 0, 'XYZ'));
     }
 
-    /** Brings a cell round to the front by the shortest turn. */
+    /** Brings a cell round to the front, keeping the planet upright. */
     private turnTo(cell: number) {
         if (this.dragging) return;
-        const now = v3(CELLS[cell].centre).normalize().applyQuaternion(this.planet.quaternion);
-        const front = new THREE.Vector3(0, 0.15, 1).normalize();
-        this.target = new THREE.Quaternion().setFromUnitVectors(now, front).multiply(this.planet.quaternion);
+        const { x, y, z } = CELLS[cell].centre;
+        const across = Math.hypot(x, z);
+        // Go the short way round. Over a pole, any way round will do, so stay as we are.
+        const turn = across === 0 ? 0 : -Math.atan2(x, z) - this.pose.yaw;
+        this.target = {
+            yaw: this.pose.yaw + turn - Math.round(turn / (Math.PI * 2)) * Math.PI * 2,
+            pitch: Math.max(-REST_PITCH, Math.min(REST_PITCH, Math.atan2(y, across))),
+        };
     }
 
     // --- Picking ------------------------------------------------------------------------
@@ -265,8 +325,9 @@ export class PlanetView {
 
     /** Whether a cell is round the far side just now. */
     isHidden(cell: number) {
-        const at = onPlanet(v3(CELLS[cell].centre)).applyQuaternion(this.planet.quaternion);
-        return at.clone().normalize().dot(this.camera.position.clone().sub(at).normalize()) < 0.08;
+        const at = onPlanet(v3(CELLS[cell].centre), 0.03).applyQuaternion(this.planet.quaternion);
+        this.ray.set(this.camera.position, at.sub(this.camera.position).normalize());
+        return this.ray.intersectObjects(this.tiles, false)[0]?.object.userData.cell !== cell;
     }
 
     /** Where a cell is on the page, for tests. */
@@ -294,6 +355,8 @@ export class PlanetView {
         body.userData.cell = cell;
         const rim = new THREE.Mesh(this.ball, this.outline);
         rim.scale.setScalar(1.09);
+        const halo = new THREE.Mesh(this.ball, this.glow);
+        halo.scale.setScalar(1.24);
         const shine = new THREE.Mesh(this.bead, this.white);
         shine.position.set(-0.5, 0.35, 0.74);
         shine.scale.set(0.13, 0.09, 0.06);
@@ -319,9 +382,9 @@ export class PlanetView {
         gasp.scale.set(0.13, 0.17, 0.05);
         face.add(smile, gasp);
 
-        group.add(rim, body, shine, face);
+        group.add(halo, rim, body, shine, face);
         this.planet.add(group);
-        this.bubbles.set(cell, { group, body, face, mouths: [smile, gasp], type, radius: 0.01, squash: 0, worried: false });
+        this.bubbles.set(cell, { group, body, face, mouths: [smile, gasp], type, radius: 0.01, squash: 0, worried: false, halo, forecast: null });
     }
 
     private makeBullet() {
@@ -346,7 +409,7 @@ export class PlanetView {
             position.setXYZ(i, q.x, q.y, q.z);
         }
         core.computeVertexNormals();
-        this.planet.add(new THREE.Mesh(core, new THREE.MeshToonMaterial({ color: 0x3a2a86, gradientMap: this.shades })));
+        this.planet.add(new THREE.Mesh(core, new THREE.MeshToonMaterial({ color: 0x3a2a86, gradientMap: this.shades, ...GLASS, opacity: 0.3 })));
 
         CELLS.forEach(({ centre, normal }, cell) => {
             const tile = new THREE.PlaneGeometry(1.8, 1.8, 6, 6);
@@ -357,7 +420,8 @@ export class PlanetView {
                 vertices.setXYZ(i, q.x, q.y, q.z);
             }
             tile.computeVertexNormals();
-            const mesh = new THREE.Mesh<THREE.BufferGeometry, THREE.MeshToonMaterial>(tile, new THREE.MeshToonMaterial({ gradientMap: this.shades }));
+            const mesh = new THREE.Mesh<THREE.BufferGeometry, THREE.MeshToonMaterial>(tile, new THREE.MeshToonMaterial({ gradientMap: this.shades, ...GLASS, opacity: 0.55 }));
+            mesh.renderOrder = 1;
             mesh.userData.cell = cell;
             this.tiles.push(mesh);
             this.planet.add(mesh);
@@ -366,8 +430,8 @@ export class PlanetView {
 
     private addStars() {
         const points = Array.from({ length: 260 }, () => new THREE.Vector3().randomDirection().multiplyScalar(70));
-        const stars = new THREE.Points(new THREE.BufferGeometry().setFromPoints(points), new THREE.PointsMaterial({ color: 0xffe9a8, size: 0.35 }));
-        this.scene.add(stars);
+        this.stars = new THREE.Points(new THREE.BufferGeometry().setFromPoints(points), new THREE.PointsMaterial({ color: 0xffe9a8, size: 0.35 }));
+        this.scene.add(this.stars);
     }
 
     private resize() {
@@ -375,8 +439,11 @@ export class PlanetView {
         this.renderer.setSize(w, h);
         this.camera.aspect = w / h;
         // Far enough back to fit the planet across the narrower side, clear of the text and buttons.
-        this.camera.position.set(0, 0, 21 / Math.min(1, w / h * 1.22));
+        this.camera.position.set(0, 0, 21 / Math.min(1, w / h * 1.08));
         this.camera.updateProjectionMatrix();
+        const box = this.farHost.getBoundingClientRect();
+        // WebGL measures up from the bottom.
+        this.farBox = { x: box.left, y: h - box.bottom, width: box.width, height: box.height };
         this.wake();
     }
 
@@ -388,17 +455,23 @@ export class PlanetView {
         const moving = this.onFrame(dt);
 
         if (this.target && !this.dragging) {
-            this.planet.quaternion.slerp(this.target, 1 - Math.exp(-dt / (this.chasing ? 420 : 170)));
+            const part = 1 - Math.exp(-dt / (this.chasing ? 420 : 170));
+            this.pose = {
+                yaw: this.pose.yaw + (this.target.yaw - this.pose.yaw) * part,
+                pitch: this.pose.pitch + (this.target.pitch - this.pose.pitch) * part,
+            };
         }
+        this.applyPose();
         this.planet.updateMatrixWorld();
 
         // Faces always turn to the player, so bubbles on the horizon peer over it.
         const upright = this.planet.quaternion.clone().invert();
         const ease = 1 - Math.exp(-dt / 70);
-        const grey = new THREE.Color(0x5b4aa8);
-        const green = new THREE.Color(0x4fc46a);
         for (const [cell, b] of this.bubbles) {
-            b.radius += (RADII[b.type] - b.radius) * ease;
+            const looks = typeof b.forecast === 'number' ? b.forecast : b.type;
+            b.radius += (RADII[looks] * (b.forecast === 'pop' ? 0.45 : 1) - b.radius) * ease;
+            b.body.material.color.copy(COLOURS[looks]);
+            b.halo.visible = typeof b.forecast === 'number';
             b.squash = Math.max(0, b.squash - dt / 260);
             const wobble = Math.sin(b.squash * Math.PI * 3) * b.squash * 0.22 + Math.sin(time / 380 + cell) * 0.02;
             b.group.position.copy(onPlanet(v3(CELLS[cell].centre), b.radius * 0.85));
@@ -409,7 +482,9 @@ export class PlanetView {
         }
         this.tiles.forEach((tile, cell) => {
             if (this.flowers.has(cell)) this.bloom[cell] = Math.min(1, this.bloom[cell] + dt / 400);
-            tile.material.color.lerpColors(grey, green, this.bloom[cell]);
+            // Asleep, a land shows only a hint of its colour. In bloom it is bright.
+            const land = LANDS[Math.floor(cell / (SIZE * SIZE))];
+            tile.material.color.lerpColors(ASLEEP, land, 0.45 + 0.55 * this.bloom[cell]);
             this.flowers.get(cell)?.children.forEach(f => f.scale.setScalar(0.13 * this.bloom[cell]));
         });
         this.particles = this.particles.filter(({ mesh, velocity, age }, i, all) => {
@@ -421,9 +496,28 @@ export class PlanetView {
             return false;
         });
 
+        this.renderer.setScissorTest(false);
+        this.renderer.setViewport(0, 0, this.host.clientWidth, this.host.clientHeight);
+        this.renderer.clear();
         this.renderer.render(this.scene, this.camera);
+        this.drawFarSide();
         // Left alone, stop drawing altogether.
         const resting = !moving && !this.dragging && performance.now() - this.lastInput > DOZE_AFTER_MS;
         this.frame = resting ? 0 : requestAnimationFrame(this.draw);
     };
+
+    /** The same planet from behind, in the corner. */
+    private drawFarSide() {
+        const { x, y, width, height } = this.farBox;
+        this.renderer.setViewport(x, y, width, height);
+        this.renderer.setScissor(x, y, width, height);
+        this.renderer.setScissorTest(true);
+        this.renderer.clear();
+        // Bubbles turn to face this way for the picture.
+        for (const b of this.bubbles.values()) b.group.quaternion.multiply(ABOUT_FACE);
+        this.stars.visible = false;
+        this.renderer.render(this.scene, this.farCamera);
+        this.stars.visible = true;
+        for (const b of this.bubbles.values()) b.group.quaternion.multiply(ABOUT_FACE);
+    }
 }

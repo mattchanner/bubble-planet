@@ -58,9 +58,25 @@ button:hover:not(:disabled) { background: #3a2791; }
 button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 button:disabled { opacity: 0.45; cursor: default; }
 
+/* A window onto the planet's far side, which the canvas draws behind it. */
+#far {
+    position: fixed;
+    right: max(12px, calc(50% - 420px));
+    bottom: 78px;
+    width: 128px;
+    height: 128px;
+    padding: 0;
+    border-radius: 50%;
+    background: none;
+    box-shadow: 0 0 0 3px #8f7be0;
+}
+#far:hover:not(:disabled) { background: none; box-shadow: 0 0 0 4px #fff; }
+#far span { position: absolute; inset: auto 0 100%; padding-bottom: 6px; font-size: 0.9rem; }
+
 #result {
     position: fixed;
     bottom: 80px;
+    z-index: 1;
     width: min(92%, 380px);
     padding: 16px 20px 20px;
     border-radius: 24px;

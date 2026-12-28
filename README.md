@@ -4,7 +4,9 @@ A chain-reaction puzzle on the surface of a small, spinning planet. Pop a red bu
 fly off around the planet; anything they hit grows a stage (blue, yellow, green, red), and reds pop in turn.
 Clear every bubble before you run out of taps.
 
-A 3D offshoot of [Bubble Blast](https://github.com/mattchanner/bubble-blast-clone). Early days: six levels.
+**Play it: https://mattchanner.github.io/bubble-planet/**
+
+A 3D offshoot of [Bubble Blast](https://github.com/mattchanner/bubble-blast-clone). Early days: ten levels.
 
 ## Run it
 
@@ -16,10 +18,12 @@ and writes the site to `build/`.
 
 ## Playing
 
-- Tap a bubble to hit it. Tap again while a chain is running to speed it up.
-- Drag to spin the planet, or use the arrow keys for quarter turns.
-- Hover over a bubble, or press and hold on a phone, to see what it would hit.
-- Chase sets whether the camera follows the chain.
+- Point at a bubble to see how a tap would leave the planet: small bubbles would pop, glowing ones would grow.
+- Click to go ahead. On a phone, tap once to see the result and again to go ahead. Tap while a chain is running to speed it up.
+- Bullets fly half way round, as far as the spot exactly opposite.
+- Drag to spin the planet, or use the arrow keys. Its top always stays at the top.
+- The small planet shows the side you cannot see. Tap it to go there.
+- Turn Chase on to have the camera follow the chain.
 - Add `#3` to the address to open level 3.
 
 ## Code

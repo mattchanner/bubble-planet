@@ -4,6 +4,8 @@ import { BubbleType } from './BubbleType';
 export const SIZE = 3;
 /** Steps for a bullet to go right round. */
 export const LAP = SIZE * 4;
+/** Steps a bullet lasts: half way round, so its last chance is the spot exactly opposite. */
+export const REACH = LAP / 2;
 
 export interface Vec { readonly x: number; readonly y: number; readonly z: number }
 
@@ -130,10 +132,33 @@ export class PlanetSim {
         }
         this.state[cell] = null;
         for (let direction = 0; direction < 4; direction++) {
-            this.bullets.push({ id: this.nextId++, cell, direction, stepsLeft: LAP });
+            this.bullets.push({ id: this.nextId++, cell, direction, stepsLeft: REACH });
         }
         return { kind: 'pop', cell };
     }
+}
+
+export interface Forecast {
+    /** The planet once the whole chain has run. */
+    readonly after: PlanetState;
+    readonly pops: number;
+    /** Bubbles that end up bigger but do not pop. */
+    readonly grows: number;
+    readonly left: number;
+}
+
+/** Everything a tap would lead to, without doing it. */
+export function forecast(state: PlanetState, cell: number): Forecast {
+    const sim = new PlanetSim([...state]);
+    sim.tap(cell);
+    sim.settle();
+    const after = sim.state;
+    return {
+        after,
+        pops: state.filter((s, i) => s !== null && after[i] === null).length,
+        grows: state.filter((s, i) => after[i] !== null && after[i] !== s).length,
+        left: after.filter(s => s !== null).length,
+    };
 }
 
 /** The cells a tapped red bubble's bullets would cross and hit, as the planet stands now. */
@@ -142,16 +167,16 @@ export function aim(state: PlanetState, cell: number): { paths: number[]; target
     const targets: number[] = [];
     if (state[cell] !== BubbleType.Red) return { paths, targets };
     for (let d = 0; d < 4; d++) {
-        const target = firstAhead(state, { cell, direction: d }, cell, paths);
+        const target = firstAhead(state, { cell, direction: d }, REACH, cell, paths);
         if (target !== null) targets.push(target);
     }
     return { paths, targets };
 }
 
-/** The first bubble ahead of a bullet, or null. `ignore` counts as already popped. */
-export function firstAhead(state: PlanetState, from: Heading, ignore = -1, path: number[] = []): number | null {
+/** The first bubble a bullet will reach in this many steps, or null. `ignore` counts as already popped. */
+export function firstAhead(state: PlanetState, from: Heading, steps: number, ignore = -1, path: number[] = []): number | null {
     let at = from;
-    for (let i = 0; i < LAP; i++) {
+    for (let i = 0; i < steps; i++) {
         at = next(at.cell, at.direction);
         if (at.cell !== ignore && state[at.cell] !== null) return at.cell;
         path.push(at.cell);

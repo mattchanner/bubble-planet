@@ -2,7 +2,7 @@ import { Haptics } from './Haptics';
 import { Sound } from './Sound';
 import { BubbleType } from './BubbleType';
 import { LEVELS } from './levels';
-import { aim, CELLS, parseLevel, PlanetEvent, PlanetSim, PlanetTrack } from './Planet';
+import { aim, CELLS, forecast, parseLevel, PlanetEvent, PlanetSim, PlanetTrack } from './Planet';
 import { PlanetView } from './PlanetView';
 import './planet.css';
 
@@ -10,11 +10,10 @@ const STEP_MS = 165;
 const FAST_FORWARD = 4;
 /** A press that moves further than this is a spin, not a tap. */
 const DRAG_PX = 8;
-const HOLD_MS = 350;
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const space = $('space');
-const view = new PlanetView(space);
+const view = new PlanetView(space, $('far'));
 const sound = new Sound(false);
 const haptics = new Haptics(true);
 
@@ -30,7 +29,7 @@ let speed = 1;
 let chain = 0;
 let bestChain = 0;
 let over = false;
-let follow = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+let follow = false;
 
 /** A word of praise for a long chain, or null for an ordinary one. */
 function chainPraise(pops: number): string | null {
@@ -52,6 +51,7 @@ function start(index: number) {
     history = [];
     bestChain = 0;
     reset();
+    view.goHome();
 }
 
 /** Redraws after the planet changed other than by a tap. */
@@ -59,6 +59,7 @@ function reset() {
     tracks = [];
     events = [];
     over = false;
+    shown = hovered = null;
     $('result').hidden = true;
     view.setChasing(false);
     view.load(sim.state, bloomed);
@@ -84,7 +85,8 @@ function tap(cell: number) {
     tapsLeft--;
     chain = 0;
     speed = 1;
-    view.showAim([], []);
+    shown = hovered = null;
+    view.clearForecast();
     apply(sim.tap(cell)!);
     if (!sim.isSettled()) {
         view.setChasing(follow);
@@ -185,17 +187,25 @@ view.onFrame = dt => {
 
 // --- Input ------------------------------------------------------------------------------
 
+/** The bubble whose result is on show, or null. */
+let shown: number | null = null;
+
 function preview(cell: number | null) {
     if (busy() || over) return;
-    const { paths, targets } = cell === null ? { paths: [], targets: [] } : aim(sim.state, cell);
-    view.showAim(paths, targets);
-    const unique = [...new Set(targets)];
-    const hidden = unique.filter(c => view.isHidden(c)).length;
-    showHud(unique.length === 0 ? undefined
-        : `Would hit ${unique.length} ${unique.length === 1 ? 'bubble' : 'bubbles'}${hidden ? `, ${hidden} out of sight` : ''}`);
+    if (cell === null || sim.state[cell] === null) {
+        shown = null;
+        view.clearForecast();
+        showHud();
+        return;
+    }
+    shown = cell;
+    const { after, pops, grows, left } = forecast(sim.state, cell);
+    view.showForecast(cell, aim(sim.state, cell).paths, after);
+    const parts = [pops && `pops ${pops}`, grows && `grows ${grows}`].filter(Boolean).join(', ');
+    showHud(left === 0 ? 'Clears the planet!' : `${parts[0].toUpperCase()}${parts.slice(1)}. Leaves ${left}.`);
 }
 
-let press: { id: number; x: number; y: number; cell: number | null; spinning: boolean; held: boolean; timer: number } | null = null;
+let press: { id: number; x: number; y: number; cell: number | null; spinning: boolean } | null = null;
 let hovered: number | null = null;
 
 space.addEventListener('pointerdown', e => {
@@ -204,12 +214,7 @@ space.addEventListener('pointerdown', e => {
     view.wake();
     space.setPointerCapture(e.pointerId);
     const cell = view.cellAt(e.clientX, e.clientY);
-    const timer = window.setTimeout(() => {
-        if (!press || press.spinning || e.pointerType === 'mouse') return;
-        press.held = true;
-        preview(cell);
-    }, HOLD_MS);
-    press = { id: e.pointerId, x: e.clientX, y: e.clientY, cell, spinning: false, held: false, timer };
+    press = { id: e.pointerId, x: e.clientX, y: e.clientY, cell, spinning: false };
 });
 
 space.addEventListener('pointermove', e => {
@@ -234,14 +239,14 @@ space.addEventListener('pointermove', e => {
 
 const release = (e: PointerEvent) => {
     if (!press || e.pointerId !== press.id) return;
-    const { spinning, held, cell, timer } = press;
-    clearTimeout(timer);
+    const { spinning, cell } = press;
     press = null;
     if (spinning) view.endDrag();
-    else if (held) preview(null);
     else if (e.type === 'pointerup') {
         if (busy()) speed = FAST_FORWARD;
-        else if (cell !== null) tap(cell);
+        // A finger cannot hover, so the first touch shows the result and the second goes ahead.
+        else if (cell === null || (e.pointerType !== 'mouse' && cell !== shown)) preview(cell);
+        else tap(cell);
     }
 };
 space.addEventListener('pointerup', release);
@@ -252,6 +257,7 @@ window.addEventListener('keydown', e => {
     if (turn) view.quarterTurn(turn[0], turn[1]);
 });
 
+$('far').onclick = () => view.flip();
 $('undo').onclick = () => {
     const before = history.pop();
     if (!before || busy()) return;

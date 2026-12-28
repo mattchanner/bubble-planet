@@ -23,3 +23,25 @@ export function solve(start: PlanetState, width = 150): number[] {
         beam = [...found.values()].sort((a, b) => a.score - b.score).slice(0, width);
     }
 }
+
+/** How often tapping any red bubble that is handy (or anything, if none is) clears the planet in time, from 0 to 1. */
+export function carelessWins(start: PlanetState, taps: number, games = 300): number {
+    let seed = 1;
+    const random = (n: number) => {
+        seed = Math.imul(seed, 48271) >>> 0;
+        return (seed >>> 8) % n;
+    };
+    let wins = 0;
+    for (let game = 0; game < games; game++) {
+        const sim = new PlanetSim([...start]);
+        for (let t = 0; t < taps && !sim.isClear(); t++) {
+            const live = sim.state.flatMap((s, cell) => (s === null ? [] : [cell]));
+            const reds = live.filter(cell => sim.state[cell] === BubbleType.Red);
+            const choices = reds.length > 0 ? reds : live;
+            sim.tap(choices[random(choices.length)]);
+            sim.settle();
+        }
+        if (sim.isClear()) wins++;
+    }
+    return wins / games;
+}

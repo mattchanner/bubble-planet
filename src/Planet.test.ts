@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LEVELS } from './levels';
-import { CELLS, cellAt, LAP, next, PlanetSim, parseLevel } from './Planet';
-import { solve } from './solve';
+import { aim, CELLS, cellAt, forecast, LAP, next, PlanetSim, parseLevel, REACH } from './Planet';
+import { carelessWins, solve } from './solve';
 
 describe('the surface', () => {
     it('brings a bullet home after one lap, whichever way it goes', () => {
@@ -36,12 +36,46 @@ describe('bullets', () => {
         expect(sim.isClear()).toBe(true);
     });
 
-    it('stop after one lap when there is nothing to hit', () => {
+    it('stop half way round when there is nothing to hit', () => {
         const sim = new PlanetSim(parseLevel({ F: '....r....' }));
         sim.tap(cellAt('F', 1, 1));
         let steps = 0;
         while (!sim.isSettled()) { sim.step(); steps++; }
-        expect(steps).toBe(LAP);
+        expect(REACH).toBe(LAP / 2);
+        expect(steps).toBe(REACH);
+    });
+
+    it('are previewed only as far as they reach', () => {
+        // Along the front's top row the back's top row is 4 to 6 steps away one way, and out of reach beyond that.
+        const near = parseLevel({ F: '..r......', B: '..b......' });
+        const far = parseLevel({ F: '..r......', L: 'b........' });
+        expect(aim(near, cellAt('F', 2, 0)).targets).toContain(cellAt('B', 2, 0));
+        expect(aim(far, cellAt('F', 2, 0)).targets).toEqual([cellAt('L', 0, 0)]);
+        expect(aim(parseLevel({ F: '..r......' }), cellAt('F', 2, 0)).paths).toHaveLength(4 * REACH);
+    });
+});
+
+describe('the forecast', () => {
+    const start = parseLevel({ F: '....r....', R: '....r....', B: '....y....' });
+
+    it('is exactly what the tap goes on to do', () => {
+        for (const cell of [cellAt('F', 1, 1), cellAt('R', 1, 1), cellAt('B', 1, 1)]) {
+            const sim = new PlanetSim([...start]);
+            sim.tap(cell);
+            sim.settle();
+            expect(forecast(start, cell).after).toEqual(sim.state);
+        }
+    });
+
+    it('counts the whole chain, not just the first hits', () => {
+        // Front pops right; between them their bullets finish off the back.
+        expect(forecast(start, cellAt('F', 1, 1))).toMatchObject({ pops: 3, grows: 0, left: 0 });
+    });
+
+    it('covers bubbles that only grow, and leaves the planet alone', () => {
+        const before = [...start];
+        expect(forecast(start, cellAt('B', 1, 1))).toMatchObject({ pops: 0, grows: 1, left: 3 });
+        expect(start).toEqual(before);
     });
 });
 
@@ -49,5 +83,11 @@ describe('levels', () => {
     it.each(LEVELS.map(l => [l.name, l] as const))('%s can be cleared at par', (_, level) => {
         const taps = solve(parseLevel(level.faces));
         expect(taps.length).toBe(level.par);
+        expect(level.taps).toBe(level.par + 1);
     }, 20_000);
+
+    // The first three teach. After that, popping whatever is red should not be enough.
+    it.each(LEVELS.slice(3).map(l => [l.name, l] as const))('%s needs some thought', (_, level) => {
+        expect(carelessWins(parseLevel(level.faces), level.taps)).toBeLessThan(0.2);
+    });
 });
