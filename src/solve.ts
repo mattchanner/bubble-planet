@@ -24,6 +24,12 @@ export function solve(start: PlanetState, width = 150): number[] {
     }
 }
 
+/** A tap that leads to clearing the planet with the taps left, or null if there seems to be no way. */
+export function hint(state: PlanetState, tapsLeft: number): number | null {
+    const taps = solve(state);
+    return taps.length <= tapsLeft ? taps[0] : null;
+}
+
 /** A repeatable stream of random numbers from 0 up to 1. */
 function randomFrom(seed: number) {
     return () => (seed = Math.imul(seed, 48271) >>> 0) / 2 ** 32;

@@ -68,6 +68,8 @@ button {
 }
 button:hover:not(:disabled) { background: #3a2791; }
 button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+button[aria-pressed='true'] { background: #ffd23f; color: #1b1145; }
+button[aria-pressed='true']:hover:not(:disabled) { background: #ffe27a; }
 button:disabled { opacity: 0.45; cursor: default; }
 
 /* A window onto the planet's far side, which the canvas draws behind it. */
@@ -109,3 +111,8 @@ button:disabled { opacity: 0.45; cursor: default; }
 #result-undo { margin-top: 10px; font-size: 1.1rem; }
 @keyframes arrive { from { transform: scale(0.8); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { #result { animation: none; } }
+
+@media (max-width: 440px) {
+    footer { gap: 4px; padding: 0 6px; }
+    footer button { padding: 11px 10px; font-size: 0.95rem; }
+}

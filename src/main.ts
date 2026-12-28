@@ -2,6 +2,7 @@ import { Haptics } from './Haptics';
 import { Sound } from './Sound';
 import { BubbleType } from './BubbleType';
 import { LEVELS } from './levels';
+import { hint } from './solve';
 import { aim, angleBetween, CELLS, forecast, parseLevel, PlanetEvent, PlanetSim, PlanetTrack } from './Planet';
 import { PlanetView } from './PlanetView';
 import './planet.css';
@@ -82,6 +83,7 @@ function showHud(message?: string) {
     $('taps-label').textContent = tapsLeft === 1 ? 'tap left' : 'taps left';
     $('tip').textContent = message ?? (busy() ? 'Tap to speed up' : level.tip);
     $<HTMLButtonElement>('undo').disabled = busy() || history.length === 0 || sim.isClear();
+    $<HTMLButtonElement>('hint').disabled = busy() || over || sim.isClear();
     $<HTMLButtonElement>('prev').disabled = levelIndex === 0;
     $<HTMLButtonElement>('next').disabled = levelIndex === LEVELS.length - 1;
 }
@@ -94,6 +96,7 @@ function tap(cell: number) {
     speed = 1;
     shown = hovered = null;
     view.clearForecast();
+    view.showHint(null);
     apply(sim.tap(cell)!);
     if (!sim.isSettled()) {
         view.setChasing(follow);
@@ -166,6 +169,7 @@ function afterChange() {
 
 function finish(won: boolean) {
     over = true;
+    $<HTMLButtonElement>('hint').disabled = true;
     const level = LEVELS[levelIndex];
     const used = level.taps - tapsLeft;
     const last = levelIndex === LEVELS.length - 1;
@@ -212,7 +216,7 @@ view.onFrame = dt => {
 /** The bubble whose result is on show, or null. */
 let shown: number | null = null;
 
-function preview(cell: number | null) {
+function preview(cell: number | null, lead = '') {
     if (busy() || over) return;
     if (cell === null || sim.state[cell] === null) {
         shown = null;
@@ -224,7 +228,20 @@ function preview(cell: number | null) {
     const { after, pops, grows, left } = forecast(sim.state, cell);
     view.showForecast(cell, aim(sim.state, cell).paths, after);
     const parts = [pops && `pops ${pops}`, grows && `grows ${grows}`].filter(Boolean).join(', ');
-    showHud(left === 0 ? 'Clears the planet!' : `${parts[0].toUpperCase()}${parts.slice(1)}. Leaves ${left}.`);
+    showHud(lead + (left === 0 ? 'Clears the planet!' : `${parts[0].toUpperCase()}${parts.slice(1)}. Leaves ${left}.`));
+}
+
+function showHint() {
+    if (busy() || over) return;
+    const cell = hint(sim.state, tapsLeft);
+    view.showHint(cell);
+    if (cell === null) {
+        preview(null);
+        showHud('No way to finish from here with the taps left. Undo and try another.');
+    } else {
+        // On show already, so on a phone one touch goes ahead.
+        preview(cell, 'Try the one ringed in gold. ');
+    }
 }
 
 let press: { id: number; x: number; y: number; cell: number | null; spinning: boolean } | null = null;
@@ -287,17 +304,16 @@ $('undo').onclick = $('result-undo').onclick = () => {
     ({ tapsLeft, bloomed } = before);
     reset();
 };
+$('hint').onclick = showHint;
 $('restart').onclick = () => start(levelIndex);
 $('prev').onclick = () => start(levelIndex - 1);
 $('next').onclick = () => start(levelIndex + 1);
 $('result-go').onclick = () => start(sim.isClear() ? (levelIndex + 1) % LEVELS.length : levelIndex);
 $('follow').onclick = () => {
     follow = !follow;
-    $('follow').textContent = `Chase: ${follow ? 'on' : 'off'}`;
     $('follow').setAttribute('aria-pressed', String(follow));
     if (busy()) view.setChasing(follow);
 };
-$('follow').textContent = `Chase: ${follow ? 'on' : 'off'}`;
 
 start(levelIndex);
 // For trying things out in the console and in checks.

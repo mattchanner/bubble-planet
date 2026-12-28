@@ -71,7 +71,7 @@ function coast(cell: number) {
     return land;
 }
 
-interface BubbleView { group: THREE.Group; body: THREE.Mesh<THREE.BufferGeometry, THREE.MeshToonMaterial>; face: THREE.Group; mouths: THREE.Mesh[]; type: BubbleType; radius: number; squash: number; worried: boolean; halo: THREE.Mesh; forecast: BubbleType | 'pop' | null }
+interface BubbleView { group: THREE.Group; body: THREE.Mesh<THREE.BufferGeometry, THREE.MeshToonMaterial>; face: THREE.Group; mouths: THREE.Mesh[]; type: BubbleType; radius: number; squash: number; worried: boolean; halo: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; hinted: boolean; forecast: BubbleType | 'pop' | null }
 interface Particle { mesh: THREE.Mesh; velocity: THREE.Vector3; age: number }
 
 /** Draws the planet. Knows nothing of the rules: it is told what happened. */
@@ -97,6 +97,7 @@ export class PlanetView {
     private readonly shades: THREE.DataTexture;
     private readonly outline = new THREE.MeshBasicMaterial({ color: INK, side: THREE.BackSide });
     private readonly glow = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.BackSide });
+    private readonly gold = new THREE.MeshBasicMaterial({ color: 0xffd23f, side: THREE.BackSide });
     private readonly white = new THREE.MeshBasicMaterial({ color: 0xffffff });
     private readonly ink = new THREE.MeshBasicMaterial({ color: INK });
 
@@ -261,6 +262,13 @@ export class PlanetView {
         this.wake();
     }
 
+    /** Rings a bubble in gold, coming round to it if it is out of sight. Null takes the ring away. */
+    showHint(cell: number | null) {
+        for (const [at, b] of this.bubbles) b.hinted = at === cell;
+        if (cell !== null && this.isHidden(cell)) this.flip();
+        this.wake();
+    }
+
     clearForecast() {
         this.aimGroup.clear();
         for (const b of this.bubbles.values()) {
@@ -410,7 +418,6 @@ export class PlanetView {
         const rim = new THREE.Mesh(this.ball, this.outline);
         rim.scale.setScalar(1.09);
         const halo = new THREE.Mesh(this.ball, this.glow);
-        halo.scale.setScalar(1.24);
         const shine = new THREE.Mesh(this.bead, this.white);
         shine.position.set(-0.5, 0.35, 0.74);
         shine.scale.set(0.13, 0.09, 0.06);
@@ -438,7 +445,7 @@ export class PlanetView {
 
         group.add(halo, rim, body, shine, face);
         this.planet.add(group);
-        this.bubbles.set(cell, { group, body, face, mouths: [smile, gasp], type, radius: 0.01, squash: 0, worried: false, halo, forecast: null });
+        this.bubbles.set(cell, { group, body, face, mouths: [smile, gasp], type, radius: 0.01, squash: 0, worried: false, halo, hinted: false, forecast: null });
     }
 
     private makeBullet() {
@@ -561,7 +568,9 @@ export class PlanetView {
             const looks = typeof b.forecast === 'number' ? b.forecast : b.type;
             b.radius += (RADII[looks] * (b.forecast === 'pop' ? 0.45 : 1) - b.radius) * ease;
             b.body.material.color.copy(COLOURS[looks]);
-            b.halo.visible = typeof b.forecast === 'number';
+            b.halo.visible = b.hinted || typeof b.forecast === 'number';
+            b.halo.material = b.hinted ? this.gold : this.glow;
+            b.halo.scale.setScalar(b.hinted ? 1.36 + (this.calm ? 0 : Math.sin(time / 160) * 0.08) : 1.24);
             b.squash = Math.max(0, b.squash - dt / 260);
             const wobble = Math.sin(b.squash * Math.PI * 3) * b.squash * 0.22 + Math.sin(time / 380 + cell) * 0.02;
             b.group.position.copy(onPlanet(v3(CELLS[cell].centre), b.radius * 0.85));

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LEVELS } from './levels';
 import { aim, angleBetween, CELLS, cellAt, forecast, LAP, next, PlanetSim, parseLevel, REACH } from './Planet';
-import { carelessWins, previewWins, solve } from './solve';
+import { carelessWins, hint, previewWins, solve } from './solve';
 
 describe('the surface', () => {
     it('brings a bullet home after one lap, whichever way it goes', () => {
@@ -84,6 +84,23 @@ describe('the forecast', () => {
         const before = [...start];
         expect(forecast(start, cellAt('B', 1, 1))).toMatchObject({ pops: 0, grows: 1, left: 3 });
         expect(start).toEqual(before);
+    });
+});
+
+describe('hints', () => {
+    it.each(LEVELS.map(l => [l.name, l] as const))('followed all the way, clear %s', (_, level) => {
+        const sim = new PlanetSim(parseLevel(level.faces));
+        for (let taps = level.taps; !sim.isClear(); taps--) {
+            const cell = hint(sim.state, taps);
+            expect(cell).not.toBeNull();
+            sim.tap(cell!);
+            sim.settle();
+        }
+    });
+
+    it('own up when there are too few taps left', () => {
+        expect(hint(parseLevel({ F: '....b....' }), 3)).toBeNull();
+        expect(hint(parseLevel({ F: '....b....' }), 4)).toBe(cellAt('F', 1, 1));
     });
 });
 
