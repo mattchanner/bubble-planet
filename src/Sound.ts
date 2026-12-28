@@ -42,6 +42,14 @@ export class Sound {
         this.noise(0.05, 0.1);
         this.tone(note, 0.22, 'triangle', 0.22, 1);
         this.tone(note * 2, 0.1, 'sine', 0.06, 1);
+        // A longer chain has more weight under it.
+        const weight = Math.min(chainIndex, 10) / 10;
+        if (weight > 0) this.tone(95, 0.12 + weight * 0.2, 'sine', 0.08 + weight * 0.22, 0.5);
+    }
+
+    /** A rising note while the last bullets fly in. */
+    holdBreath(seconds: number) {
+        this.tone(220, seconds, 'sine', 0.12, 2);
     }
 
     win() {

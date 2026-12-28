@@ -6,7 +6,7 @@ Clear every bubble before you run out of taps.
 
 **Play it: https://mattchanner.github.io/bubble-planet/**
 
-A 3D offshoot of [Bubble Blast](https://github.com/mattchanner/bubble-blast-clone). Early days: ten levels.
+A 3D offshoot of [Bubble Blast](https://github.com/mattchanner/bubble-blast-clone). Early days: fourteen levels.
 
 ## Run it
 

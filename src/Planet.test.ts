@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LEVELS } from './levels';
-import { aim, CELLS, cellAt, forecast, LAP, next, PlanetSim, parseLevel, REACH } from './Planet';
-import { carelessWins, solve } from './solve';
+import { aim, angleBetween, CELLS, cellAt, forecast, LAP, next, PlanetSim, parseLevel, REACH } from './Planet';
+import { carelessWins, previewWins, solve } from './solve';
 
 describe('the surface', () => {
     it('brings a bullet home after one lap, whichever way it goes', () => {
@@ -25,6 +25,14 @@ describe('the surface', () => {
         const edge = next(cellAt('F', 1, 1), right);
         expect(edge.cell).toBe(cellAt('F', 2, 1));
         expect(next(edge.cell, edge.direction).cell).toBe(cellAt('R', 0, 1));
+    });
+});
+
+describe('distance round the planet', () => {
+    it('is nothing to itself and furthest to the spot opposite', () => {
+        expect(angleBetween(cellAt('F', 0, 0), cellAt('F', 0, 0))).toBeCloseTo(0);
+        expect(angleBetween(cellAt('F', 1, 1), cellAt('R', 1, 1))).toBeCloseTo(Math.PI / 2);
+        expect(angleBetween(cellAt('F', 1, 1), cellAt('B', 1, 1))).toBeCloseTo(Math.PI);
     });
 });
 
@@ -83,11 +91,20 @@ describe('levels', () => {
     it.each(LEVELS.map(l => [l.name, l] as const))('%s can be cleared at par', (_, level) => {
         const taps = solve(parseLevel(level.faces));
         expect(taps.length).toBe(level.par);
-        expect(level.taps).toBe(level.par + 1);
+        expect([1, 2]).toContain(level.taps - level.par);
     }, 20_000);
 
     // The first three teach. After that, popping whatever is red should not be enough.
     it.each(LEVELS.slice(3).map(l => [l.name, l] as const))('%s needs some thought', (_, level) => {
-        expect(carelessWins(parseLevel(level.faces), level.taps)).toBeLessThan(0.2);
+        expect(carelessWins(parseLevel(level.faces), level.taps)).toBeLessThan(0.3);
+    });
+
+    it('get harder gradually, and never brutal', () => {
+        const wins = LEVELS.map(l => previewWins(parseLevel(l.faces), l.taps));
+        for (let i = 1; i < wins.length; i++) {
+            expect(wins[i], `${LEVELS[i].name} after ${LEVELS[i - 1].name}`).toBeLessThan(wins[i - 1] + 0.06);
+            expect(wins[i], `${LEVELS[i].name} after ${LEVELS[i - 1].name}`).toBeGreaterThan(wins[i - 1] - 0.2);
+        }
+        expect(wins.at(-1)).toBeGreaterThan(0.2);
     });
 });

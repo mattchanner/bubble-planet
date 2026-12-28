@@ -2,12 +2,14 @@ import { Haptics } from './Haptics';
 import { Sound } from './Sound';
 import { BubbleType } from './BubbleType';
 import { LEVELS } from './levels';
-import { aim, CELLS, forecast, parseLevel, PlanetEvent, PlanetSim, PlanetTrack } from './Planet';
+import { aim, angleBetween, CELLS, forecast, parseLevel, PlanetEvent, PlanetSim, PlanetTrack } from './Planet';
 import { PlanetView } from './PlanetView';
 import './planet.css';
 
 const STEP_MS = 165;
 const FAST_FORWARD = 4;
+/** How fast the bullets that will clear the planet fly. */
+const FINALE_SPEED = 0.28;
 /** A press that moves further than this is a spin, not a tap. */
 const DRAG_PX = 8;
 
@@ -26,6 +28,9 @@ let tracks: PlanetTrack[] = [];
 let events: PlanetEvent[] = [];
 let elapsed = 0;
 let speed = 1;
+/** The bullets now in the air are about to clear the planet. */
+let finale = false;
+let lastPop = 0;
 let chain = 0;
 let bestChain = 0;
 let over = false;
@@ -58,6 +63,8 @@ function start(index: number) {
 function reset() {
     tracks = [];
     events = [];
+    finale = false;
+    view.setCloseUp(false);
     over = false;
     shown = hovered = null;
     $('result').hidden = true;
@@ -103,7 +110,8 @@ function apply(event: PlanetEvent) {
         sound.grow(stage ?? BubbleType.Red);
         return;
     }
-    view.pop(event.cell);
+    view.pop(event.cell, chain);
+    lastPop = event.cell;
     bloomed.add(event.cell);
     sound.pop(chain);
     haptics.pop(chain);
@@ -111,14 +119,22 @@ function apply(event: PlanetEvent) {
     bestChain = Math.max(bestChain, chain);
     if (chain >= 2) {
         const banner = $('chain');
-        banner.textContent = `${chainPraise(chain) ?? 'Chain'} ×${chain}`;
+        $('chain-count').textContent = `×${chain}`;
+        $('chain-word').textContent = chainPraise(chain) ?? 'Chain';
         banner.style.opacity = '1';
+        banner.style.setProperty('--size', String(1 + Math.min(chain, 14) * 0.035));
+        // Start the bump again for each pop.
+        banner.getAnimations().forEach(a => { a.cancel(); a.play(); });
     }
 }
 
 function beginStep() {
     ({ tracks, events } = sim.step());
     elapsed = 0;
+    const wasFinale = finale;
+    finale = sim.isClear() && events.length > 0;
+    if (finale !== wasFinale) view.setCloseUp(finale);
+    if (finale && speed === 1) sound.holdBreath(STEP_MS / FINALE_SPEED / 1000);
     view.setBullets(sim.state, sim.bullets);
 }
 
@@ -155,7 +171,8 @@ function finish(won: boolean) {
     const last = levelIndex === LEVELS.length - 1;
     if (won) {
         // The whole planet comes into flower, spreading from the last pop.
-        CELLS.forEach((_, cell) => setTimeout(() => { if (over && sim.isClear()) view.addBloom(cell); }, 200 + cell * 18));
+        CELLS.forEach((_, cell) => setTimeout(() => { if (over && sim.isClear()) view.addBloom(cell); }, 150 + angleBetween(lastPop, cell) * 320));
+        view.celebrate();
         sound.win();
         haptics.win();
     } else {
@@ -163,19 +180,24 @@ function finish(won: boolean) {
     }
     setTimeout(() => {
         if (!over) return;
+        const left = sim.state.filter(s => s !== null).length;
+        $('result').classList.toggle('lost', !won);
+        $('result-undo').hidden = won;
         $('result-title').textContent = won ? 'In full bloom!' : 'Out of taps';
         $('result-text').textContent = won
             ? `${used} ${used === 1 ? 'tap' : 'taps'}, par ${level.par}. Longest chain ${bestChain}.`
-            : `It can be done in ${level.par}.`;
+            : `${left} ${left === 1 ? 'bubble' : 'bubbles'} left. It can be done in ${level.par} ${level.par === 1 ? 'tap' : 'taps'}.`;
         $('result-go').textContent = !won ? 'Try again' : last ? 'Back to the first planet' : 'Next planet';
         $('result').hidden = false;
+        $('result-go').focus({ preventScroll: true });
         view.wake();
-    }, won ? 1300 : 700);
+    // After a win, time to watch the planet bloom and turn.
+    }, won ? 2600 : 700);
 }
 
 view.onFrame = dt => {
     if (!busy()) return false;
-    elapsed += dt * speed;
+    elapsed += dt * speed * (finale ? FINALE_SPEED : 1);
     while (busy() && elapsed >= STEP_MS) {
         const over = elapsed - STEP_MS;
         finishStep();
@@ -258,7 +280,7 @@ window.addEventListener('keydown', e => {
 });
 
 $('far').onclick = () => view.flip();
-$('undo').onclick = () => {
+$('undo').onclick = $('result-undo').onclick = () => {
     const before = history.pop();
     if (!before || busy()) return;
     sim = new PlanetSim(before.state);

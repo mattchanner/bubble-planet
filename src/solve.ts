@@ -1,5 +1,5 @@
 import { BubbleType } from './BubbleType';
-import { PlanetSim, PlanetState } from './Planet';
+import { forecast, PlanetSim, PlanetState } from './Planet';
 
 const hitsLeft = (state: PlanetState) => state.reduce<number>((sum, s) => sum + (s === null ? 0 : BubbleType.Red - s + 1), 0);
 
@@ -22,6 +22,51 @@ export function solve(start: PlanetState, width = 150): number[] {
         }
         beam = [...found.values()].sort((a, b) => a.score - b.score).slice(0, width);
     }
+}
+
+/** A repeatable stream of random numbers from 0 up to 1. */
+function randomFrom(seed: number) {
+    return () => (seed = Math.imul(seed, 48271) >>> 0) / 2 ** 32;
+}
+
+/**
+ * How often someone who goes by the preview clears the planet in time, from 0 to 1. They lean towards
+ * whichever tap leaves least to do, but do not plan ahead: a stand-in for how hard a level feels.
+ */
+export function previewWins(start: PlanetState, taps: number, games = 1000): number {
+    const random = randomFrom(7);
+    const seen = new Map<string, { state: PlanetState; score: number }[]>();
+    const choices = (state: PlanetState) => {
+        const key = state.map(s => s ?? '.').join('');
+        let found = seen.get(key);
+        if (!found) {
+            found = state.flatMap((s, cell) => {
+                if (s === null) return [];
+                const { after } = forecast(state, cell);
+                return [{ state: after, score: hitsLeft(after) }];
+            });
+            seen.set(key, found);
+        }
+        return found;
+    };
+    let wins = 0;
+    for (let game = 0; game < games; game++) {
+        let state = start;
+        for (let t = 0; t < taps; t++) {
+            const options = choices(state);
+            const best = Math.min(...options.map(o => o.score));
+            if (best === 0) {
+                wins++;
+                break;
+            }
+            const appeal = options.map(o => Math.exp((best - o.score) / 2));
+            let pick = random() * appeal.reduce((a, b) => a + b);
+            let i = 0;
+            while ((pick -= appeal[i]) > 0 && i < options.length - 1) i++;
+            state = options[i].state;
+        }
+    }
+    return wins / games;
 }
 
 /** How often tapping any red bubble that is handy (or anything, if none is) clears the planet in time, from 0 to 1. */

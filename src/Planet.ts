@@ -49,6 +49,12 @@ export function cellAt(face: Face, col: number, row: number) {
     return FACE_NAMES.indexOf(face) * SIZE * SIZE + row * SIZE + col;
 }
 
+/** How far round the planet two cells are from each other, from 0 to pi. */
+export function angleBetween(a: number, b: number): number {
+    const [p, q] = [CELLS[a].centre, CELLS[b].centre];
+    return Math.acos(Math.max(-1, Math.min(1, dot(p, q) / Math.sqrt(dot(p, p) * dot(q, q)))));
+}
+
 export interface Heading { cell: number; direction: number }
 
 const byCentre = new Map(CELLS.map((c, i) => [id(c.centre), i]));

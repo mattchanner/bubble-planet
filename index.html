@@ -14,11 +14,12 @@
       <div class="taps"><strong id="taps"></strong><span id="taps-label"></span></div>
     </header>
     <p id="tip" aria-live="polite"></p>
-    <div id="chain" aria-hidden="true"></div>
-    <section id="result" hidden>
+    <div id="chain" aria-hidden="true"><b id="chain-count"></b><span id="chain-word"></span></div>
+    <section id="result" role="dialog" aria-labelledby="result-title" hidden>
       <h1 id="result-title"></h1>
       <p id="result-text"></p>
       <button id="result-go"></button>
+      <button id="result-undo">Undo last tap</button>
     </section>
     <button id="far" aria-label="Turn to the other side"><span>Other side</span></button>
     <footer>
