@@ -3,7 +3,7 @@ import { Sound } from './Sound';
 import { BubbleType } from './BubbleType';
 import { FIRST_POOL, LEVELS } from './levels';
 import { hint } from './solve';
-import { Progress } from './Progress';
+import { Progress, starsFor } from './Progress';
 import { aim, angleBetween, CELLS, forecast, parseLevel, PlanetEvent, PlanetSim, PlanetTrack, Pools, parsePools } from './Planet';
 import { PlanetView } from './PlanetView';
 import './planet.css';
@@ -14,6 +14,12 @@ const FAST_FORWARD = 4;
 const FINALE_SPEED = 0.28;
 /** A press that moves further than this is a spin, not a tap. */
 const DRAG_PX = 8;
+/** Fingers are less steady, and hide what they point at. */
+const TOUCH_DRAG_PX = 22;
+const TOUCH_SLACK_PX = 18;
+const MOUSE_SLACK_PX = 3;
+/** A second touch this close to the first means the same bubble, even if a neighbour has swelled into the way. */
+const SAME_TOUCH_PX = 16;
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const space = $('space');
@@ -49,6 +55,8 @@ let chain = 0;
 let bestChain = 0;
 let over = false;
 let follow = false;
+/** Whether a hint or undo has been used on this go. */
+let helped = false;
 
 /** A word of praise for a long chain, or null for an ordinary one. */
 function chainPraise(pops: number): string | null {
@@ -72,6 +80,7 @@ function start(index: number) {
     bloomed = new Set();
     history = [];
     bestChain = 0;
+    helped = false;
     reset();
     view.goHome();
 }
@@ -94,7 +103,7 @@ function showHud(message?: string) {
     const level = LEVELS[levelIndex];
     const left = sim.state.filter(s => s !== null).length;
     $('name').textContent = `${levelIndex + 1}. ${level.name}`;
-    $('left').textContent = `${left} ${left === 1 ? 'bubble' : 'bubbles'} left`;
+    $('left').textContent = `Par ${level.par}, ${left} ${left === 1 ? 'bubble' : 'bubbles'} left`;
     $('taps').textContent = String(tapsLeft);
     $('taps-label').textContent = tapsLeft === 1 ? 'tap left' : 'taps left';
     $('tip').textContent = message ?? (busy() ? 'Tap to speed up' : level.tip);
@@ -182,14 +191,25 @@ function afterChange() {
     else if (tapsLeft === 0) finish(false);
 }
 
+/** Three stars, the first `count` of them lit. */
+function starRow(count: number): HTMLElement[] {
+    return [1, 2, 3].map(n => {
+        const star = document.createElement('i');
+        star.textContent = '★';
+        star.className = n <= count ? 'lit' : '';
+        return star;
+    });
+}
+
 function finish(won: boolean) {
     over = true;
     $<HTMLButtonElement>('hint').disabled = true;
     const level = LEVELS[levelIndex];
     const used = level.taps - tapsLeft;
     const last = levelIndex === LEVELS.length - 1;
+    const stars = won ? starsFor(used, level.par, helped) : 0;
     if (won) {
-        progress.record(levelIndex, used);
+        progress.record(levelIndex, used, starsFor(used, level.par, helped));
         // The whole planet comes into flower, spreading from the last pop.
         CELLS.forEach((_, cell) => setTimeout(() => { if (over && sim.isClear()) view.addBloom(cell); }, 150 + angleBetween(lastPop, cell) * 320));
         view.celebrate();
@@ -203,6 +223,11 @@ function finish(won: boolean) {
         const left = sim.state.filter(s => s !== null).length;
         $('result').classList.toggle('lost', !won);
         $('result-undo').hidden = won;
+        $('result-stars').hidden = !won;
+        $('result-stars').replaceChildren(...starRow(stars));
+        $('result-stars').setAttribute('aria-label', `${stars} of 3 stars`);
+        for (let i = 0; i < stars; i++) setTimeout(() => { if (over) sound.star(i); }, 350 + i * 350);
+        $('result-note').hidden = !(won && helped && used <= level.par);
         $('result-title').textContent = won ? 'In full bloom!' : 'Out of taps';
         $('result-text').textContent = won
             ? `${used} ${used === 1 ? 'tap' : 'taps'}, par ${level.par}. Longest chain ${bestChain}.`
@@ -232,7 +257,7 @@ view.onFrame = dt => {
 /** The bubble whose result is on show, or null. */
 let shown: number | null = null;
 
-function preview(cell: number | null, lead = '') {
+function preview(cell: number | null, lead = '', tail = '') {
     if (atHome || busy() || over) return;
     if (cell === null || sim.state[cell] === null) {
         shown = null;
@@ -244,21 +269,28 @@ function preview(cell: number | null, lead = '') {
     const { after, pops, grows, left } = forecast(sim.state, cell, pools);
     view.showForecast(cell, aim(sim.state, cell, pools).paths, after);
     const parts = [pops && `pops ${pops}`, grows && `grows ${grows}`].filter(Boolean).join(', ');
-    showHud(lead + (left === 0 ? 'Clears the planet!' : `${parts[0].toUpperCase()}${parts.slice(1)}. Leaves ${left}.`));
+    showHud(lead + (left === 0 ? 'Clears the planet!' : `${parts[0].toUpperCase()}${parts.slice(1)}. Leaves ${left}.`) + tail);
 }
 
 function showHint() {
     if (busy() || over) return;
+    touched = null;
     const cell = hint(sim.state, tapsLeft, pools);
     view.showHint(cell);
     if (cell === null) {
         preview(null);
         showHud('No way to finish from here with the taps left. Undo and try another.');
     } else {
+        helped = true;
         // On show already, so on a phone one touch goes ahead.
         preview(cell, 'Try the one ringed in gold. ');
     }
 }
+
+/** Where the bubble on show was touched, until the planet moves. */
+let touched: { x: number; y: number } | null = null;
+
+const slackFor = (e: PointerEvent) => (e.pointerType === 'mouse' ? MOUSE_SLACK_PX : TOUCH_SLACK_PX);
 
 let press: { id: number; x: number; y: number; cell: number | null; spinning: boolean } | null = null;
 let hovered: number | null = null;
@@ -268,14 +300,15 @@ space.addEventListener('pointerdown', e => {
     sound.unlock();
     view.wake();
     space.setPointerCapture(e.pointerId);
-    const cell = view.cellAt(e.clientX, e.clientY);
+    const again = shown !== null && touched !== null && Math.hypot(e.clientX - touched.x, e.clientY - touched.y) < SAME_TOUCH_PX;
+    const cell = again ? shown : view.bubbleAt(e.clientX, e.clientY, slackFor(e));
     press = { id: e.pointerId, x: e.clientX, y: e.clientY, cell, spinning: false };
 });
 
 space.addEventListener('pointermove', e => {
     if (!press) {
         if (e.pointerType !== 'mouse') return;
-        const cell = view.cellAt(e.clientX, e.clientY);
+        const cell = view.bubbleAt(e.clientX, e.clientY, slackFor(e));
         if (cell !== hovered) preview(hovered = cell);
         view.wake();
         return;
@@ -283,8 +316,9 @@ space.addEventListener('pointermove', e => {
     if (e.pointerId !== press.id) return;
     const [dx, dy] = [e.clientX - press.x, e.clientY - press.y];
     if (!press.spinning) {
-        if (Math.hypot(dx, dy) < DRAG_PX) return;
+        if (Math.hypot(dx, dy) < (e.pointerType === 'mouse' ? DRAG_PX : TOUCH_DRAG_PX)) return;
         press.spinning = true;
+        touched = null;
         view.startDrag();
     }
     press.x = e.clientX;
@@ -300,7 +334,11 @@ const release = (e: PointerEvent) => {
     else if (e.type === 'pointerup') {
         if (busy()) speed = FAST_FORWARD;
         // A finger cannot hover, so the first touch shows the result and the second goes ahead.
-        else if (cell === null || (e.pointerType !== 'mouse' && cell !== shown)) preview(cell);
+        else if (e.pointerType !== 'mouse' && cell !== shown) {
+            preview(cell, '', ' Tap it again to go.');
+            view.ring(cell);
+            touched = cell === null ? null : { x: e.clientX, y: e.clientY };
+        } else if (cell === null) preview(null);
         else tap(cell);
     }
 };
@@ -312,10 +350,14 @@ window.addEventListener('keydown', e => {
     if (turn) view.quarterTurn(turn[0], turn[1]);
 });
 
-$('far').onclick = () => view.flip();
+$('far').onclick = () => {
+    touched = null;
+    view.flip();
+};
 $('undo').onclick = $('result-undo').onclick = () => {
     const before = history.pop();
     if (!before || busy()) return;
+    helped = true;
     sim = new PlanetSim(before.state, pools);
     ({ tapsLeft, bloomed } = before);
     reset();
@@ -372,7 +414,7 @@ function showHome() {
     const all = cleared === LEVELS.length;
     $('home-line').textContent = all ? 'Every level cleared. Your planet is in full bloom!'
         : cleared === 0 ? 'Pop bubbles, start chains and bring the planet to life.'
-            : `${cleared} of ${LEVELS.length} levels cleared. Your planet is coming to life.`;
+            : `${cleared} of ${LEVELS.length} levels cleared, ${progress.totalStars()} of ${LEVELS.length * 3} stars.`;
     $('play-word').textContent = all ? 'Play again' : cleared > 0 || inPlay() ? 'Continue' : 'Play';
     $('play-level').textContent = `Level ${index + 1}, ${LEVELS[index].name}`;
     $('sound').textContent = progress.soundOn ? 'Sound: on' : 'Sound: off';
@@ -380,7 +422,7 @@ function showHome() {
 }
 
 function showLevels() {
-    $('levels-count').textContent = `${progress.cleared()} of ${LEVELS.length} cleared. Gold means you matched par.`;
+    $('levels-count').textContent = `${progress.totalStars()} of ${LEVELS.length * 3} stars. Match par, without hints or undo, for all three.`;
     const grid = $('levels-grid');
     grid.replaceChildren();
     LEVELS.forEach((level, i) => {
@@ -391,9 +433,11 @@ function showLevels() {
         }
         const best = progress.best(i);
         const button = document.createElement('button');
-        button.textContent = String(i + 1);
-        button.className = best === null ? '' : best <= level.par ? 'par' : 'cleared';
-        button.setAttribute('aria-label', `Level ${i + 1}, ${level.name}${best === null ? '' : `, cleared in ${best}, par ${level.par}`}`);
+        const row = document.createElement('span');
+        row.append(...starRow(progress.stars(i)));
+        button.append(String(i + 1), row);
+        button.className = best === null ? '' : progress.stars(i) === 3 ? 'par' : 'cleared';
+        button.setAttribute('aria-label', `Level ${i + 1}, ${level.name}${best === null ? '' : `, par ${level.par}, cleared in ${best}, ${progress.stars(i)} of 3 stars`}`);
         button.title = level.name;
         button.onclick = () => {
             sound.unlock();
@@ -431,4 +475,4 @@ const asked = Number(location.hash.slice(1));
 if (Number.isInteger(asked) && asked >= 1 && asked <= LEVELS.length) start(asked - 1);
 else goHome();
 // For trying things out in the console and in checks.
-Object.assign(window, { planet: { view, tap, busy, state: () => sim.state } });
+Object.assign(window, { planet: { view, tap, busy, state: () => sim.state, shown: () => shown } });

@@ -126,6 +126,15 @@ button:disabled { opacity: 0.45; cursor: default; }
 @keyframes arrive { from { transform: scale(0.8); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { #result { animation: none; } }
 
+.stars { display: flex; justify-content: center; gap: 0.1em; margin-top: 10px; font: 3.4rem/1 Arial, sans-serif; }
+.stars i, #levels-grid i { font-style: normal; color: rgba(255, 255, 255, 0.28); }
+.stars .lit { color: #ffd23f; text-shadow: 0 0 2px rgba(120, 70, 0, 0.8); animation: land 380ms 200ms ease-out backwards; }
+.stars .lit:nth-child(2) { animation-delay: 550ms; }
+.stars .lit:nth-child(3) { animation-delay: 900ms; }
+@keyframes land { from { transform: scale(3); opacity: 0; } 60% { transform: scale(0.8); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .stars .lit { animation: none; } }
+#result #result-note { margin: -14px 0 20px; font-size: 1rem; }
+
 /* The front page: the planet itself, with a title above and the way in below. */
 .home .top, .home #tip, .home #chain, .home #far, .home footer { visibility: hidden; }
 #home {
@@ -175,6 +184,12 @@ button:disabled { opacity: 0.45; cursor: default; }
 #levels-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
 #levels-grid h3 { grid-column: 1 / -1; margin: 10px 0 0; font-size: 1.1rem; }
 #levels-grid button { aspect-ratio: 1; padding: 0; font-size: 1.25rem; }
+#levels-grid button { display: grid; align-content: center; gap: 2px; line-height: 1; }
+#levels-grid button span { font: 0.8rem/1 Arial, sans-serif; }
+#levels-grid .lit { color: #ffd23f; }
+#levels-grid .cleared i { color: rgba(13, 42, 26, 0.3); }
+#levels-grid .cleared .lit { color: #fff; }
+#levels-grid .par .lit { color: #1b1145; }
 #levels-grid .cleared { background: #4fae78; color: #0d2a1a; }
 #levels-grid .par { background: #ffd23f; color: #1b1145; }
 #close-levels { width: 100%; margin-top: 16px; }
@@ -195,4 +210,16 @@ button:disabled { opacity: 0.45; cursor: default; }
     footer { bottom: 6px; padding: 5px; }
     footer button { flex-direction: row; min-width: 0; gap: 6px; padding: 7px 12px; }
     footer svg { width: 20px; height: 20px; }
+    /* Words to the left of the planet, not over it. */
+    .top { width: 100%; padding: 12px max(20px, env(safe-area-inset-right)) 0 max(20px, env(safe-area-inset-left)); }
+    #tip, #chain { position: fixed; left: max(20px, env(safe-area-inset-left)); width: min(27vw, 230px); margin: 0; text-align: left; }
+    #tip { top: 72px; }
+    #result { padding: 16px 22px; }
+    #result h1 { font-size: 2.2rem; }
+    .stars { margin-top: 4px; font-size: 2.6rem; }
+    #result p { margin: 8px 0 12px; }
+    #result #result-note { margin: -8px 0 10px; }
+    #result-go { padding: 11px; font-size: 1.4rem; }
+    #chain { top: 50%; align-items: flex-start; font-size: 2rem; transform-origin: left; }
+    #far { right: max(20px, env(safe-area-inset-right)); bottom: 70px; width: min(22vw, 128px); height: min(22vw, 128px); }
 }

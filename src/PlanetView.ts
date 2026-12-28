@@ -304,9 +304,15 @@ export class PlanetView {
         this.wake();
     }
 
-    /** Rings a bubble in gold, coming round to it if it is out of sight. Null takes the ring away. */
-    showHint(cell: number | null) {
+    /** Rings a bubble in gold: the next touch will set it off. Null takes the ring away. */
+    ring(cell: number | null) {
         for (const [at, b] of this.bubbles) b.hinted = at === cell;
+        this.wake();
+    }
+
+    /** Rings a bubble, coming round to it if it is out of sight. */
+    showHint(cell: number | null) {
+        this.ring(cell);
         if (cell !== null && this.isHidden(cell)) this.flip();
         this.wake();
     }
@@ -427,11 +433,41 @@ export class PlanetView {
 
     // --- Picking ------------------------------------------------------------------------
 
-    cellAt(clientX: number, clientY: number): number | null {
+    /**
+     * The bubble meant by a touch or click, or null. A bubble right under the point wins, eyes and all. Failing that,
+     * the nearest within `slack` pixels of one, then one showing through from round the back.
+     */
+    bubbleAt(clientX: number, clientY: number, slack: number): number | null {
         const box = this.host.getBoundingClientRect();
-        this.ray.setFromCamera(new THREE.Vector2((clientX - box.left) / box.width * 2 - 1, 1 - (clientY - box.top) / box.height * 2), this.camera);
-        const [hit] = this.ray.intersectObjects([...this.spots, ...[...this.bubbles.values()].map(b => b.body)], false);
-        return hit ? hit.object.userData.cell as number : null;
+        const [px, py] = [clientX - box.left, clientY - box.top];
+        this.ray.setFromCamera(new THREE.Vector2(px / box.width * 2 - 1, 1 - py / box.height * 2), this.camera);
+        const bodies = [...this.bubbles.values()].map(b => b.body);
+        const [first] = this.ray.intersectObjects([...this.spots, ...bodies], false);
+        if (first && bodies.includes(first.object as BubbleView['body'])) return first.object.userData.cell as number;
+
+        // Worked out now, because isHidden aims the same ray elsewhere.
+        const [behind] = this.ray.intersectObjects(bodies, false);
+        let nearest: number | null = null;
+        let gap = slack;
+        for (const [cell, b] of this.bubbles) {
+            if (this.isHidden(cell)) continue;
+            const { x, y, radius } = this.onScreen(b);
+            // The eyes stick out of the top, so there the bubble counts as taller.
+            const reach = py < y ? radius * 1.25 : radius;
+            const away = Math.hypot(px - x, py - y) - reach;
+            if (away < gap) [nearest, gap] = [cell, away];
+        }
+        if (nearest !== null) return nearest;
+        return behind ? behind.object.userData.cell as number : null;
+    }
+
+    private onScreen(b: BubbleView) {
+        const at = b.group.position.clone().applyMatrix4(this.planet.matrixWorld);
+        // Its full size, even while it is still growing in.
+        const side = at.clone().setX(at.x + Math.max(b.radius, RADII[b.type])).project(this.camera);
+        at.project(this.camera);
+        const { clientWidth: w, clientHeight: h } = this.host;
+        return { x: (at.x + 1) / 2 * w, y: (1 - at.y) / 2 * h, radius: (side.x - at.x) / 2 * w };
     }
 
     /** Whether a cell is round the far side just now. */
@@ -594,7 +630,7 @@ export class PlanetView {
         this.renderer.setSize(w, h);
         this.camera.aspect = w / h;
         // Far enough back to fit the planet across the narrower side, clear of the text and buttons.
-        this.camera.position.set(0, 0, Math.max(57, 46 / (w / h * 1.08)));
+        this.camera.position.set(0, 0, Math.max(w > h && h < 500 ? 62 : 57, 46 / (w / h * 1.08)));
         this.camera.updateProjectionMatrix();
         this.zoom = 1;
         this.camera.clearViewOffset();
@@ -603,6 +639,9 @@ export class PlanetView {
             if (w > h && h < 500) this.camera.setViewOffset(w, h, -w / 4, 0, w, h);
             else if (w > h) this.zoom = 0.78;
             else if (h < w * 1.9) this.zoom = 0.86;
+        } else if (h < 500) {
+            // On its side, the words go beside the planet, so it only has to clear the bar.
+            this.camera.setViewOffset(w, h, 0, 26, w, h);
         } else if (h > w) {
             // The shorter the phone, the closer to the hint, to leave the corner for the far side.
             const middle = Math.min(h / 2, Math.max(135 + w * 0.46, h - w * 1.02));

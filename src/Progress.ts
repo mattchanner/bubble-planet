@@ -2,7 +2,15 @@ import { PlanetLevel } from './levels';
 
 const KEY = 'bubble-planet';
 
-interface Saved { best: Record<string, number>; last: string | null; sound: boolean }
+export type Stars = 1 | 2 | 3;
+
+/** Three for par, two for one over, one for getting there. Hints and undo cap it at two. */
+export function starsFor(taps: number, par: number, helped: boolean): Stars {
+    const stars = taps <= par ? 3 : taps === par + 1 ? 2 : 1;
+    return helped && stars === 3 ? 2 : stars;
+}
+
+interface Saved { best: Record<string, number>; stars: Record<string, number>; last: string | null; sound: boolean }
 
 /** Named after the puzzle itself, so levels can be moved or renamed without losing track. */
 const idOf = (level: PlanetLevel) => Object.entries(level.faces).map(([face, cells]) => face + cells).join('');
@@ -36,8 +44,22 @@ export class Progress {
         this.write();
     }
 
-    record(index: number, taps: number) {
-        this.saved.best[idOf(this.levels[index])] = Math.min(taps, this.best(index) ?? Infinity);
+    /** Most stars a level has earned, or 0. */
+    stars(index: number): number {
+        const best = this.best(index);
+        if (best === null) return 0;
+        // Levels cleared before there were stars go by their taps.
+        return this.saved.stars[idOf(this.levels[index])] ?? starsFor(best, this.levels[index].par, false);
+    }
+
+    totalStars(): number {
+        return this.levels.reduce((sum, _, i) => sum + this.stars(i), 0);
+    }
+
+    record(index: number, taps: number, stars: Stars) {
+        const id = idOf(this.levels[index]);
+        this.saved.stars[id] = Math.max(stars, this.stars(index));
+        this.saved.best[id] = Math.min(taps, this.best(index) ?? Infinity);
         this.write();
     }
 
@@ -52,12 +74,12 @@ export class Progress {
     }
 
     private read(): Saved {
-        const fresh: Saved = { best: {}, last: null, sound: true };
+        const fresh: Saved = { best: {}, stars: {}, last: null, sound: true };
         try {
             const found = JSON.parse(this.storage.getItem(KEY) ?? '{}') as Partial<Saved> | null;
             if (!found || typeof found !== 'object') return fresh;
-            if (found.best && typeof found.best === 'object') {
-                for (const [id, taps] of Object.entries(found.best)) if (typeof taps === 'number') fresh.best[id] = taps;
+            for (const part of ['best', 'stars'] as const) {
+                for (const [id, n] of Object.entries(found[part] ?? {})) if (typeof n === 'number') fresh[part][id] = n;
             }
             if (typeof found.last === 'string') fresh.last = found.last;
             if (typeof found.sound === 'boolean') fresh.sound = found.sound;

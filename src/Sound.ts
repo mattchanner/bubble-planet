@@ -56,6 +56,12 @@ export class Sound {
         [523, 659, 784, 1047].forEach((f, i) => this.tone(f, 0.16, 'triangle', 0.22, 1, i * 0.11));
     }
 
+    /** The nth star landing. */
+    star(n: number) {
+        this.tone(chainNote(4 + n * 2), 0.3, 'triangle', 0.22, 1);
+        this.noise(0.03, 0.08);
+    }
+
     lose() {
         [392, 330, 262].forEach((f, i) => this.tone(f, 0.22, 'sine', 0.2, 0.9, i * 0.16));
     }
