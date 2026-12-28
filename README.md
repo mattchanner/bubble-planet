@@ -6,7 +6,7 @@ Clear every bubble before you run out of taps.
 
 **Play it: https://mattchanner.github.io/bubble-planet/**
 
-A 3D offshoot of [Bubble Blast](https://github.com/mattchanner/bubble-blast-clone). Early days: fourteen levels.
+A 3D offshoot of [Bubble Blast](https://github.com/mattchanner/bubble-blast-clone). Early days: twenty-one levels.
 
 ## Run it
 
@@ -20,6 +20,7 @@ and writes the site to `build/`.
 
 - Point at a bubble to see how a tap would leave the planet: small bubbles would pop, glowing ones would grow.
 - Click to go ahead. On a phone, tap once to see the result and again to go ahead. Tap while a chain is running to speed it up.
+- Whirlpools turn any bullet that crosses them to its right.
 - Bullets fly half way round, as far as the spot exactly opposite.
 - Drag to spin the planet, or use the arrow keys. Its top always stays at the top.
 - The small planet shows the side you cannot see. Tap it to go there.

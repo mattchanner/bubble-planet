@@ -3,7 +3,7 @@ import { Sound } from './Sound';
 import { BubbleType } from './BubbleType';
 import { LEVELS } from './levels';
 import { hint } from './solve';
-import { aim, angleBetween, CELLS, forecast, parseLevel, PlanetEvent, PlanetSim, PlanetTrack } from './Planet';
+import { aim, angleBetween, CELLS, forecast, parseLevel, PlanetEvent, PlanetSim, PlanetTrack, Pools, parsePools } from './Planet';
 import { PlanetView } from './PlanetView';
 import './planet.css';
 
@@ -22,6 +22,7 @@ const haptics = new Haptics(true);
 
 let levelIndex = Math.min(LEVELS.length - 1, Math.max(0, Number(location.hash.slice(1)) - 1 || 0));
 let sim = new PlanetSim([]);
+let pools: Pools = new Set();
 let tapsLeft = 0;
 let bloomed = new Set<number>();
 let history: Array<{ state: PlanetSim['state']; tapsLeft: number; bloomed: Set<number> }> = [];
@@ -51,7 +52,8 @@ function start(index: number) {
     levelIndex = index;
     window.history.replaceState(null, '', `#${index + 1}`);
     const level = LEVELS[index];
-    sim = new PlanetSim(parseLevel(level.faces));
+    pools = parsePools(level.faces);
+    sim = new PlanetSim(parseLevel(level.faces), pools);
     tapsLeft = level.taps;
     bloomed = new Set();
     history = [];
@@ -70,7 +72,7 @@ function reset() {
     shown = hovered = null;
     $('result').hidden = true;
     view.setChasing(false);
-    view.load(sim.state, bloomed);
+    view.load(sim.state, bloomed, pools);
     showHud();
 }
 
@@ -225,15 +227,15 @@ function preview(cell: number | null, lead = '') {
         return;
     }
     shown = cell;
-    const { after, pops, grows, left } = forecast(sim.state, cell);
-    view.showForecast(cell, aim(sim.state, cell).paths, after);
+    const { after, pops, grows, left } = forecast(sim.state, cell, pools);
+    view.showForecast(cell, aim(sim.state, cell, pools).paths, after);
     const parts = [pops && `pops ${pops}`, grows && `grows ${grows}`].filter(Boolean).join(', ');
     showHud(lead + (left === 0 ? 'Clears the planet!' : `${parts[0].toUpperCase()}${parts.slice(1)}. Leaves ${left}.`));
 }
 
 function showHint() {
     if (busy() || over) return;
-    const cell = hint(sim.state, tapsLeft);
+    const cell = hint(sim.state, tapsLeft, pools);
     view.showHint(cell);
     if (cell === null) {
         preview(null);
@@ -300,7 +302,7 @@ $('far').onclick = () => view.flip();
 $('undo').onclick = $('result-undo').onclick = () => {
     const before = history.pop();
     if (!before || busy()) return;
-    sim = new PlanetSim(before.state);
+    sim = new PlanetSim(before.state, pools);
     ({ tapsLeft, bloomed } = before);
     reset();
 };

@@ -1,17 +1,17 @@
 import { BubbleType } from './BubbleType';
-import { forecast, PlanetSim, PlanetState } from './Planet';
+import { forecast, PlanetSim, PlanetState, Pools } from './Planet';
 
 const hitsLeft = (state: PlanetState) => state.reduce<number>((sum, s) => sum + (s === null ? 0 : BubbleType.Red - s + 1), 0);
 
 /** Taps that clear the planet: a wide beam search, so nearly always the fewest. */
-export function solve(start: PlanetState, width = 150): number[] {
+export function solve(start: PlanetState, pools?: Pools, width = 150): number[] {
     let beam = [{ state: start, taps: [] as number[] }];
     for (;;) {
         const found = new Map<string, { state: PlanetState; taps: number[]; score: number }>();
         for (const node of beam) {
             for (let cell = 0; cell < node.state.length; cell++) {
                 if (node.state[cell] === null) continue;
-                const sim = new PlanetSim([...node.state]);
+                const sim = new PlanetSim([...node.state], pools);
                 sim.tap(cell);
                 sim.settle();
                 const taps = [...node.taps, cell];
@@ -25,8 +25,8 @@ export function solve(start: PlanetState, width = 150): number[] {
 }
 
 /** A tap that leads to clearing the planet with the taps left, or null if there seems to be no way. */
-export function hint(state: PlanetState, tapsLeft: number): number | null {
-    const taps = solve(state);
+export function hint(state: PlanetState, tapsLeft: number, pools?: Pools): number | null {
+    const taps = solve(state, pools);
     return taps.length <= tapsLeft ? taps[0] : null;
 }
 
@@ -39,7 +39,7 @@ function randomFrom(seed: number) {
  * How often someone who goes by the preview clears the planet in time, from 0 to 1. They lean towards
  * whichever tap leaves least to do, but do not plan ahead: a stand-in for how hard a level feels.
  */
-export function previewWins(start: PlanetState, taps: number, games = 1000): number {
+export function previewWins(start: PlanetState, taps: number, pools?: Pools, games = 1000): number {
     const random = randomFrom(7);
     const seen = new Map<string, { state: PlanetState; score: number }[]>();
     const choices = (state: PlanetState) => {
@@ -48,7 +48,7 @@ export function previewWins(start: PlanetState, taps: number, games = 1000): num
         if (!found) {
             found = state.flatMap((s, cell) => {
                 if (s === null) return [];
-                const { after } = forecast(state, cell);
+                const { after } = forecast(state, cell, pools);
                 return [{ state: after, score: hitsLeft(after) }];
             });
             seen.set(key, found);
@@ -76,7 +76,7 @@ export function previewWins(start: PlanetState, taps: number, games = 1000): num
 }
 
 /** How often tapping any red bubble that is handy (or anything, if none is) clears the planet in time, from 0 to 1. */
-export function carelessWins(start: PlanetState, taps: number, games = 300): number {
+export function carelessWins(start: PlanetState, taps: number, pools?: Pools, games = 300): number {
     let seed = 1;
     const random = (n: number) => {
         seed = Math.imul(seed, 48271) >>> 0;
@@ -84,7 +84,7 @@ export function carelessWins(start: PlanetState, taps: number, games = 300): num
     };
     let wins = 0;
     for (let game = 0; game < games; game++) {
-        const sim = new PlanetSim([...start]);
+        const sim = new PlanetSim([...start], pools);
         for (let t = 0; t < taps && !sim.isClear(); t++) {
             const live = sim.state.flatMap((s, cell) => (s === null ? [] : [cell]));
             const reds = live.filter(cell => sim.state[cell] === BubbleType.Red);

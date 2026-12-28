@@ -3,11 +3,15 @@ import { Face } from './Planet';
 export interface PlanetLevel {
     readonly name: string;
     readonly tip: string;
+    /** Nine cells a side: b, y, g and r are bubbles, o is a whirlpool. */
     readonly faces: Partial<Record<Face, string>>;
     readonly par: number;
     /** Par and one or two to spare. */
     readonly taps: number;
 }
+
+/** Where the levels with whirlpools begin. */
+export const FIRST_POOL = 14;
 
 export const LEVELS: readonly PlanetLevel[] = [
     {
@@ -65,5 +69,33 @@ export const LEVELS: readonly PlanetLevel[] = [
     {
         name: 'Full bloom', tip: 'Start with the one that is hardest to reach.',
         faces: { F: '..ggryyyr', B: '....y...y', U: 'y..b...y.', D: 'gb..r....' }, par: 5, taps: 7,
+    },
+    {
+        name: 'Whirlpool', tip: 'Whirlpools turn bullets to their right. Pop the red on the left.',
+        faces: { F: '....r....', R: '....o..r.' }, par: 1, taps: 2,
+    },
+    {
+        name: 'Slipstream', tip: "Follow the preview's dots to see where a whirlpool sends a bullet.",
+        faces: { F: '....g....', L: 'ro.......', U: '....g....', D: 'rr.......' }, par: 2, taps: 3,
+    },
+    {
+        name: 'Two pools', tip: 'A whirlpool can reach places a straight line cannot.',
+        faces: { F: '..o......', R: 'r........', B: 'g.g.....o', L: '........y', U: '.....r.g.' }, par: 2, taps: 3,
+    },
+    {
+        name: 'Riptide', tip: 'Bullets always turn to their right, whichever way they come in.',
+        faces: { F: '.......g.', R: '..r...r..', B: '.o.y.....', L: '.....y...', U: '.....r.go', D: '...r.....' }, par: 3, taps: 4,
+    },
+    {
+        name: 'Maelstrom', tip: 'A bullet can cross more than one whirlpool.',
+        faces: { F: '...g.....', R: '....o..o.', B: '........g', L: '....g.g.r', U: '......r..', D: '..ob.y.r.' }, par: 3, taps: 4,
+    },
+    {
+        name: 'High seas', tip: "Turning uses up none of a bullet's reach, but the detour does.",
+        faces: { F: '.gg....y.', R: '....y....', B: '....r.b..', L: 'o..r.....', U: '.gro..o..', D: '.y..g....' }, par: 3, taps: 4,
+    },
+    {
+        name: 'Perfect storm', tip: 'Everything you have learned, all at once.',
+        faces: { F: '..y...g..', R: '..ry...y.', B: '...g....o', L: 'ry.....y.', U: '...yoo..o', D: '.r...y...' }, par: 4, taps: 6,
     },
 ];

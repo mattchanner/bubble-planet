@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { BubbleType } from './BubbleType';
-import { CELLS, firstAhead, next, PlanetBullet, PlanetState, PlanetTrack, SIZE, Vec } from './Planet';
+import { CELLS, firstAhead, next, PlanetBullet, PlanetState, PlanetTrack, Pools, SIZE, Vec } from './Planet';
 
 const INK = 0x1b1145;
 const RADII: Record<BubbleType, number> = {
@@ -71,6 +71,41 @@ function coast(cell: number) {
     return land;
 }
 
+/** A whirlpool from above: white arms winding into a dark middle. */
+function swirlTexture() {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 256;
+    const ctx = canvas.getContext('2d')!;
+    ctx.translate(128, 128);
+    const water = ctx.createRadialGradient(0, 0, 10, 0, 0, 126);
+    water.addColorStop(0, '#081238');
+    water.addColorStop(0.75, '#1746a8');
+    water.addColorStop(1, 'rgba(47, 111, 214, 0)');
+    ctx.fillStyle = water;
+    ctx.fillRect(-128, -128, 256, 256);
+    ctx.strokeStyle = '#d8f3ff';
+    ctx.lineCap = 'round';
+    for (let arm = 0; arm < 3; arm++) {
+        // Water turning clockwise trails its arms behind it, anticlockwise as they go out.
+        for (let i = 0; i < 40; i++) {
+            const at = (k: number) => {
+                const angle = arm * Math.PI * 2 / 3 - k / 40 * Math.PI * 1.5;
+                const r = 16 + k / 40 * 92;
+                return [Math.cos(angle) * r, Math.sin(angle) * r] as const;
+            };
+            ctx.lineWidth = 5 + i / 40 * 11;
+            ctx.beginPath();
+            ctx.moveTo(...at(i));
+            ctx.lineTo(...at(i + 1));
+            ctx.stroke();
+        }
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.center.set(0.5, 0.5);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    return texture;
+}
+
 interface BubbleView { group: THREE.Group; body: THREE.Mesh<THREE.BufferGeometry, THREE.MeshToonMaterial>; face: THREE.Group; mouths: THREE.Mesh[]; type: BubbleType; radius: number; squash: number; worried: boolean; halo: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; hinted: boolean; forecast: BubbleType | 'pop' | null }
 interface Particle { mesh: THREE.Mesh; velocity: THREE.Vector3; age: number }
 
@@ -88,6 +123,8 @@ export class PlanetView {
     private readonly bubbles = new Map<number, BubbleView>();
     private readonly bullets = new Map<number, THREE.Group>();
     private readonly flowers = new Map<number, THREE.Group>();
+    private readonly pools = new Map<number, THREE.Mesh>();
+    private readonly swirl = swirlTexture();
     private readonly aimGroup = new THREE.Group();
     private particles: Particle[] = [];
     private readonly ray = new THREE.Raycaster();
@@ -153,7 +190,7 @@ export class PlanetView {
     }
 
     /** Shows a planet from scratch. */
-    load(state: PlanetState, bloomed: ReadonlySet<number>) {
+    load(state: PlanetState, bloomed: ReadonlySet<number>, pools: Pools) {
         for (const b of this.bubbles.values()) this.planet.remove(b.group);
         for (const b of this.bullets.values()) this.planet.remove(b);
         for (const f of this.flowers.values()) this.planet.remove(f);
@@ -161,6 +198,10 @@ export class PlanetView {
         this.bullets.clear();
         this.flowers.clear();
         this.bloom.fill(0);
+        for (const pool of this.pools.values()) this.planet.remove(pool);
+        this.pools.clear();
+        for (const cell of pools) this.addPool(cell);
+        this.tiles.forEach((tile, cell) => { tile.visible = !pools.has(cell); });
         state.forEach((stage, cell) => { if (stage !== null) this.addBubble(cell, stage); });
         for (const cell of bloomed) this.addBloom(cell);
         this.clearForecast();
@@ -220,7 +261,7 @@ export class PlanetView {
     }
 
     addBloom(cell: number) {
-        if (this.flowers.has(cell)) return;
+        if (this.flowers.has(cell) || this.pools.has(cell)) return;
         const out = v3(CELLS[cell].centre).normalize();
         const flowers = new THREE.Group();
         const side = v3(CELLS[cell].directions[0]);
@@ -238,7 +279,7 @@ export class PlanetView {
 
     /** Bubbles that a bullet is heading for look worried. */
     setBullets(state: PlanetState, bullets: readonly PlanetBullet[]) {
-        const threatened = new Set(bullets.map(b => firstAhead(state, b, b.stepsLeft)));
+        const threatened = new Set(bullets.map(b => firstAhead(state, b, b.stepsLeft, new Set(this.pools.keys()))));
         for (const [cell, b] of this.bubbles) b.worried = threatened.has(cell);
     }
 
@@ -500,6 +541,21 @@ export class PlanetView {
         });
     }
 
+    private addPool(cell: number) {
+        const { centre, normal } = CELLS[cell];
+        const shape = new THREE.RingGeometry(0, 0.95, 32, 5);
+        shape.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), v3(normal)));
+        const vertices = shape.getAttribute('position');
+        for (let i = 0; i < vertices.count; i++) {
+            const q = onPlanet(new THREE.Vector3().fromBufferAttribute(vertices, i).add(v3(centre)), 0.06);
+            vertices.setXYZ(i, q.x, q.y, q.z);
+        }
+        const pool = new THREE.Mesh(shape, new THREE.MeshBasicMaterial({ map: this.swirl, ...GLASS }));
+        pool.renderOrder = 1;
+        this.pools.set(cell, pool);
+        this.planet.add(pool);
+    }
+
     /** A soft glow of air round the edge. */
     private addAir() {
         const canvas = document.createElement('canvas');
@@ -579,6 +635,8 @@ export class PlanetView {
             b.mouths[0].visible = !b.worried;
             b.mouths[1].visible = b.worried;
         }
+        // Clockwise, the way bullets turn.
+        if (!this.calm) this.swirl.rotation = -time / 700;
         this.tiles.forEach((tile, cell) => {
             if (this.flowers.has(cell)) this.bloom[cell] = Math.min(1, this.bloom[cell] + dt / 400);
             // Asleep, a land shows only a hint of its colour. In bloom it is bright.
