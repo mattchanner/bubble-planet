@@ -1,10 +1,10 @@
 import { Haptics } from './Haptics';
 import { Sound } from './Sound';
 import { BubbleType } from './BubbleType';
-import { FIRST_POOL, LEVELS } from './levels';
+import { FIRST_MOON, FIRST_POOL, LEVELS } from './levels';
 import { hint } from './solve';
 import { Progress, starsFor } from './Progress';
-import { aim, angleBetween, CELLS, forecast, parseLevel, PlanetEvent, PlanetSim, PlanetTrack, Pools, parsePools } from './Planet';
+import { aim, angleBetween, CELLS, forecast, parseLevel, PlanetEvent, PlanetSim, PlanetTrack, parseWorld, World } from './Planet';
 import { PlanetView } from './PlanetView';
 import './planet.css';
 
@@ -40,10 +40,9 @@ function safeStorage(): Pick<Storage, 'getItem' | 'setItem'> {
 let atHome = false;
 let levelIndex = 0;
 let sim = new PlanetSim([]);
-let pools: Pools = new Set();
 let tapsLeft = 0;
 let bloomed = new Set<number>();
-let history: Array<{ state: PlanetSim['state']; tapsLeft: number; bloomed: Set<number> }> = [];
+let history: Array<{ state: PlanetSim['state']; world: World; tapsLeft: number; bloomed: Set<number> }> = [];
 let tracks: PlanetTrack[] = [];
 let events: PlanetEvent[] = [];
 let elapsed = 0;
@@ -54,7 +53,6 @@ let lastPop = 0;
 let chain = 0;
 let bestChain = 0;
 let over = false;
-let follow = false;
 /** Whether a hint or undo has been used on this go. */
 let helped = false;
 
@@ -74,8 +72,7 @@ function start(index: number) {
     window.history.replaceState(null, '', `#${index + 1}`);
     progress.visit(index);
     const level = LEVELS[index];
-    pools = parsePools(level.faces);
-    sim = new PlanetSim(parseLevel(level.faces), pools);
+    sim = new PlanetSim(parseLevel(level.faces), parseWorld(level));
     tapsLeft = level.taps;
     bloomed = new Set();
     history = [];
@@ -94,8 +91,7 @@ function reset() {
     over = false;
     shown = hovered = null;
     $('result').hidden = true;
-    view.setChasing(false);
-    view.load(sim.state, bloomed, pools);
+    view.load(sim.state, bloomed, sim.world);
     showHud();
 }
 
@@ -114,7 +110,7 @@ function showHud(message?: string) {
 
 function tap(cell: number) {
     if (atHome || over || busy() || tapsLeft === 0 || sim.state[cell] === null) return;
-    history.push({ state: [...sim.state], tapsLeft, bloomed: new Set(bloomed) });
+    history.push({ state: [...sim.state], world: sim.world, tapsLeft, bloomed: new Set(bloomed) });
     tapsLeft--;
     chain = 0;
     speed = 1;
@@ -123,7 +119,6 @@ function tap(cell: number) {
     view.showHint(null);
     apply(sim.tap(cell)!);
     if (!sim.isSettled()) {
-        view.setChasing(follow);
         beginStep();
     }
     afterChange();
@@ -168,6 +163,7 @@ function beginStep() {
 function finishStep() {
     for (const track of tracks) {
         if (track.ended) view.endBullet(track.id);
+        if (track.bounced) sound.bounce();
         // Life comes back wherever a bullet flies over bare ground.
         if (sim.state[track.to] === null) {
             bloomed.add(track.to);
@@ -185,7 +181,8 @@ function finishStep() {
 function afterChange() {
     showHud();
     if (busy()) return;
-    view.setChasing(false);
+    sim.endTurn();
+    view.setMoon(sim.world);
     setTimeout(() => { if (!busy()) $('chain').style.opacity = '0'; }, 900);
     if (sim.isClear()) finish(true);
     else if (tapsLeft === 0) finish(false);
@@ -266,8 +263,8 @@ function preview(cell: number | null, lead = '', tail = '') {
         return;
     }
     shown = cell;
-    const { after, pops, grows, left } = forecast(sim.state, cell, pools);
-    view.showForecast(cell, aim(sim.state, cell, pools).paths, after);
+    const { after, pops, grows, left } = forecast(sim.state, cell, sim.world);
+    view.showForecast(cell, aim(sim.state, cell, sim.world).paths, after);
     const parts = [pops && `pops ${pops}`, grows && `grows ${grows}`].filter(Boolean).join(', ');
     showHud(lead + (left === 0 ? 'Clears the planet!' : `${parts[0].toUpperCase()}${parts.slice(1)}. Leaves ${left}.`) + tail);
 }
@@ -275,7 +272,7 @@ function preview(cell: number | null, lead = '', tail = '') {
 function showHint() {
     if (busy() || over) return;
     touched = null;
-    const cell = hint(sim.state, tapsLeft, pools);
+    const cell = hint(sim.state, tapsLeft, sim.world);
     view.showHint(cell);
     if (cell === null) {
         preview(null);
@@ -358,18 +355,13 @@ $('undo').onclick = $('result-undo').onclick = () => {
     const before = history.pop();
     if (!before || busy()) return;
     helped = true;
-    sim = new PlanetSim(before.state, pools);
+    sim = new PlanetSim(before.state, before.world);
     ({ tapsLeft, bloomed } = before);
     reset();
 };
 $('hint').onclick = showHint;
 $('restart').onclick = () => start(levelIndex);
 $('result-go').onclick = () => start(sim.isClear() ? (levelIndex + 1) % LEVELS.length : levelIndex);
-$('follow').onclick = () => {
-    follow = !follow;
-    $('follow').setAttribute('aria-pressed', String(follow));
-    if (busy()) view.setChasing(follow);
-};
 
 // --- Home -------------------------------------------------------------------------------
 
@@ -394,7 +386,7 @@ function goHome() {
     $('chain').style.opacity = '0';
     document.body.classList.add('home');
     window.history.replaceState(null, '', location.pathname + location.search);
-    view.load(HOME_PLANET, homeBloom(), new Set());
+    view.load(HOME_PLANET, homeBloom(), parseWorld({ faces: {} }));
     view.setIdle(true);
     showHome();
     $('home').hidden = false;
@@ -426,9 +418,9 @@ function showLevels() {
     const grid = $('levels-grid');
     grid.replaceChildren();
     LEVELS.forEach((level, i) => {
-        if (i === FIRST_POOL) {
+        if (i === FIRST_POOL || i === FIRST_MOON) {
             const heading = document.createElement('h3');
-            heading.textContent = 'Whirlpools';
+            heading.textContent = i === FIRST_POOL ? 'Whirlpools' : 'Moon';
             grid.append(heading);
         }
         const best = progress.best(i);
@@ -475,4 +467,4 @@ const asked = Number(location.hash.slice(1));
 if (Number.isInteger(asked) && asked >= 1 && asked <= LEVELS.length) start(asked - 1);
 else goHome();
 // For trying things out in the console and in checks.
-Object.assign(window, { planet: { view, tap, busy, state: () => sim.state, shown: () => shown } });
+Object.assign(window, { planet: { view, tap, busy, state: () => sim.state, world: () => sim.world, shown: () => shown } });

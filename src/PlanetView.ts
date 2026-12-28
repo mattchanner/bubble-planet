@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { BubbleType } from './BubbleType';
-import { CELLS, firstAhead, next, PlanetBullet, PlanetState, PlanetTrack, Pools, SIZE, Vec } from './Planet';
+import { CELLS, firstAhead, moonCell, next, nextTurn, ORBIT, PlanetBullet, PlanetState, PlanetTrack, SIZE, Vec, World } from './Planet';
 
 const INK = 0x1b1145;
 const RADII: Record<BubbleType, number> = {
@@ -125,6 +125,11 @@ export class PlanetView {
     private readonly flowers = new Map<number, THREE.Group>();
     private readonly pools = new Map<number, THREE.Mesh>();
     private readonly swirl = swirlTexture();
+    private world: World = { pools: new Set(), moon: null };
+    private readonly moon = new THREE.Group();
+    private readonly moonNext = new THREE.Group();
+    /** How far round its orbit the moon is drawn, in places. It glides to where the world says. */
+    private moonAt = 0;
     private readonly aimGroup = new THREE.Group();
     private particles: Particle[] = [];
     private readonly ray = new THREE.Raycaster();
@@ -140,9 +145,6 @@ export class PlanetView {
 
     private pose: Pose = { ...HOME };
     private target: Pose | null = null;
-    /** Where to go back to after a chase. */
-    private before: Pose | null = null;
-    private chasing = false;
     private celebrating = false;
     private readonly calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
     /** How far the planet is swollen by recent pops, from 0 to 1. */
@@ -177,6 +179,7 @@ export class PlanetView {
         this.planet.add(this.aimGroup);
         this.addStars();
         this.addAir();
+        this.addMoon();
         this.addGround();
         new ResizeObserver(() => this.resize()).observe(host);
         this.resize();
@@ -191,7 +194,7 @@ export class PlanetView {
     }
 
     /** Shows a planet from scratch. */
-    load(state: PlanetState, bloomed: ReadonlySet<number>, pools: Pools) {
+    load(state: PlanetState, bloomed: ReadonlySet<number>, world: World) {
         for (const b of this.bubbles.values()) this.planet.remove(b.group);
         for (const b of this.bullets.values()) this.planet.remove(b);
         for (const f of this.flowers.values()) this.planet.remove(f);
@@ -201,8 +204,9 @@ export class PlanetView {
         this.bloom.fill(0);
         for (const pool of this.pools.values()) this.planet.remove(pool);
         this.pools.clear();
-        for (const cell of pools) this.addPool(cell);
-        this.tiles.forEach((tile, cell) => { tile.visible = !pools.has(cell); });
+        for (const cell of world.pools) this.addPool(cell);
+        this.tiles.forEach((tile, cell) => { tile.visible = !world.pools.has(cell); });
+        this.setMoon(world, true);
         state.forEach((stage, cell) => { if (stage !== null) this.addBubble(cell, stage); });
         for (const cell of bloomed) this.addBloom(cell);
         this.clearForecast();
@@ -235,24 +239,74 @@ export class PlanetView {
             this.planet.add(mesh);
         }
         this.addBloom(cell);
-        if (this.chasing) this.turnTo(cell);
     }
 
     /** Places bullets partway along their steps. `fraction` runs from 0 to 1. */
     moveBullets(tracks: readonly PlanetTrack[], fraction: number) {
-        for (const { id, from } of tracks) {
+        for (const { id, from, bounced } of tracks) {
             let bullet = this.bullets.get(id);
             if (!bullet) {
                 bullet = this.makeBullet();
                 this.bullets.set(id, bullet);
                 this.planet.add(bullet);
             }
-            const at = this.along(from.cell, from.direction, fraction);
-            const ahead = this.along(from.cell, from.direction, Math.min(1, fraction + 0.05));
-            const behind = this.along(from.cell, from.direction, Math.max(0, fraction - 0.05));
+            // Off the moon: nearly half way there, then back.
+            const way = (t: number) => (bounced ? 0.45 - Math.abs(t - 0.5) * 0.9 : t);
+            const at = this.along(from.cell, from.direction, way(fraction));
+            const ahead = this.along(from.cell, from.direction, way(Math.min(1, fraction + 0.05)));
+            const behind = this.along(from.cell, from.direction, way(Math.max(0, fraction - 0.05)));
             bullet.position.copy(at);
             bullet.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), ahead.sub(behind).normalize());
         }
+    }
+
+    /** Puts the moon where the world has it, gliding there unless told to jump. */
+    setMoon(world: World, jump = false) {
+        this.world = world;
+        this.moon.visible = this.moonNext.visible = world.moon !== null;
+        if (world.moon === null) return;
+        const ahead = (world.moon - this.moonAt % ORBIT.length + ORBIT.length) % ORBIT.length;
+        // Forwards for a new turn, straight back for an undo.
+        if (jump || ahead > ORBIT.length / 2) this.moonAt = world.moon;
+        this.moonNext.position.copy(onPlanet(v3(CELLS[moonCell(nextTurn(world))!].centre), 0.12));
+        this.moonNext.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), this.moonNext.position.clone().normalize());
+        this.wake();
+    }
+
+    /** A point on the orbit, `place` steps round, at the moon's height. */
+    private onOrbit(place: number): THREE.Vector3 {
+        const from = Math.floor(place) % ORBIT.length;
+        const cell = ORBIT[from];
+        const direction = [0, 1, 2, 3].find(d => next(cell, d).cell === ORBIT[(from + 1) % ORBIT.length])!;
+        const at = this.along(cell, direction, place - Math.floor(place));
+        return at.addScaledVector(at.clone().normalize(), 0.4);
+    }
+
+    private addMoon() {
+        const rock = new THREE.MeshToonMaterial({ color: 0xd9d4e8, gradientMap: this.shades });
+        const crater = new THREE.MeshToonMaterial({ color: 0xaaa3c4, gradientMap: this.shades });
+        const rim = new THREE.Mesh(this.ball, this.outline);
+        rim.scale.setScalar(1.09);
+        this.moon.add(new THREE.Mesh(this.ball, rock), rim);
+        for (const [x, y, z, size] of [[-0.5, 0.45, 0.72, 0.24], [0.62, 0.42, 0.62, 0.16], [0.35, -0.62, 0.68, 0.2], [-0.62, -0.35, 0.68, 0.14]]) {
+            const pit = new THREE.Mesh(this.bead, crater);
+            pit.position.set(x, y, z);
+            pit.scale.set(size, size, size * 0.45);
+            this.moon.add(pit);
+        }
+        // Fast asleep, so it is not mistaken for a bubble.
+        for (const side of [-1, 1]) {
+            const lid = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.035, 6, 12, Math.PI), this.ink);
+            lid.position.set(side * 0.3, 0.1, 0.96);
+            lid.rotation.z = Math.PI;
+            this.moon.add(lid);
+        }
+        this.moon.scale.setScalar(0.64);
+
+        // A dashed ring where it will be after this tap.
+        const dash = new THREE.MeshBasicMaterial({ color: 0xf1ecff });
+        for (let i = 0; i < 8; i++) this.moonNext.add(new THREE.Mesh(new THREE.RingGeometry(0.6, 0.72, 5, 1, i * Math.PI / 4, Math.PI / 8), dash));
+        this.planet.add(this.moon, this.moonNext);
     }
 
     endBullet(id: number) {
@@ -280,7 +334,7 @@ export class PlanetView {
 
     /** Bubbles that a bullet is heading for look worried. */
     setBullets(state: PlanetState, bullets: readonly PlanetBullet[]) {
-        const threatened = new Set(bullets.map(b => firstAhead(state, b, b.stepsLeft, new Set(this.pools.keys()))));
+        const threatened = new Set(bullets.map(b => firstAhead(state, b, b.stepsLeft, this.world)));
         for (const [cell, b] of this.bubbles) b.worried = threatened.has(cell);
     }
 
@@ -328,18 +382,6 @@ export class PlanetView {
 
     // --- Turning ------------------------------------------------------------------------
 
-    /** While chasing, the view follows each pop, then comes back to where it was. */
-    setChasing(on: boolean) {
-        if (on === this.chasing) return;
-        this.chasing = on;
-        if (on) this.before = this.target ?? nearestRest(this.pose);
-        else {
-            if (this.before && !this.dragging) this.target = this.before;
-            this.before = null;
-        }
-        this.wake();
-    }
-
     /** Leans in for the pop that clears the planet. */
     setCloseUp(on: boolean) {
         this.zoom = on && !this.calm ? 1.14 : 1;
@@ -349,9 +391,8 @@ export class PlanetView {
     /** One slow turn, to show the whole planet coming into flower. */
     celebrate() {
         if (this.calm || this.dragging) return;
-        const rest = this.before ?? this.target ?? nearestRest(this.pose);
+        const rest = this.target ?? nearestRest(this.pose);
         this.target = { yaw: rest.yaw + Math.PI * 2, pitch: rest.pitch };
-        this.before = null;
         this.celebrating = true;
         this.wake();
     }
@@ -375,8 +416,6 @@ export class PlanetView {
         this.dragging = true;
         this.celebrating = false;
         this.target = null;
-        // Having taken over, the player stays where they end up.
-        this.before = null;
         this.spin.set(0, 0);
         this.host.classList.add('dragging');
     }
@@ -401,7 +440,6 @@ export class PlanetView {
         this.celebrating = false;
         const from = this.target ?? nearestRest(this.pose);
         this.target = { yaw: from.yaw + dx * QUARTER, pitch: dy === 0 ? from.pitch : dy * REST_PITCH };
-        this.before = null;
         this.wake();
     }
 
@@ -410,25 +448,11 @@ export class PlanetView {
         this.celebrating = false;
         const from = this.target ?? nearestRest(this.pose);
         this.target = { yaw: from.yaw + Math.PI, pitch: -from.pitch };
-        this.before = null;
         this.wake();
     }
 
     private applyPose() {
         this.planet.quaternion.setFromEuler(new THREE.Euler(this.pose.pitch, this.pose.yaw, 0, 'XYZ'));
-    }
-
-    /** Brings a cell round to the front, keeping the planet upright. */
-    private turnTo(cell: number) {
-        if (this.dragging) return;
-        const { x, y, z } = CELLS[cell].centre;
-        const across = Math.hypot(x, z);
-        // Go the short way round. Over a pole, any way round will do, so stay as we are.
-        const turn = across === 0 ? 0 : -Math.atan2(x, z) - this.pose.yaw;
-        this.target = {
-            yaw: this.pose.yaw + turn - Math.round(turn / (Math.PI * 2)) * Math.PI * 2,
-            pitch: Math.max(-REST_PITCH, Math.min(REST_PITCH, Math.atan2(y, across))),
-        };
     }
 
     // --- Picking ------------------------------------------------------------------------
@@ -665,7 +689,7 @@ export class PlanetView {
             const settle = 1 - Math.exp(-dt / 600);
             this.pose = { yaw: this.pose.yaw + (this.calm ? 0 : dt * 0.00022), pitch: this.pose.pitch + (0.35 - this.pose.pitch) * settle };
         } else if (this.target && !this.dragging) {
-            const part = 1 - Math.exp(-dt / (this.celebrating ? 650 : this.chasing ? 420 : 170));
+            const part = 1 - Math.exp(-dt / (this.celebrating ? 650 : 170));
             this.pose = {
                 yaw: this.pose.yaw + (this.target.yaw - this.pose.yaw) * part,
                 pitch: this.pose.pitch + (this.target.pitch - this.pose.pitch) * part,
@@ -697,6 +721,12 @@ export class PlanetView {
             b.group.scale.set(b.radius * (1 + wobble), b.radius * (1 - wobble), b.radius);
             b.mouths[0].visible = !b.worried;
             b.mouths[1].visible = b.worried;
+        }
+        if (this.world.moon !== null) {
+            const ahead = (this.world.moon - this.moonAt % ORBIT.length + ORBIT.length) % ORBIT.length;
+            this.moonAt = ahead < 0.002 ? this.world.moon : this.moonAt + ahead * (1 - Math.exp(-dt / 220));
+            this.moon.position.copy(this.onOrbit(this.moonAt));
+            this.moon.quaternion.copy(upright);
         }
         // Clockwise, the way bullets turn.
         if (!this.calm) this.swirl.rotation = -time / 700;
@@ -737,6 +767,7 @@ export class PlanetView {
         this.renderer.clear();
         // Bubbles turn to face this way for the picture.
         for (const b of this.bubbles.values()) b.group.quaternion.multiply(ABOUT_FACE);
+        this.moon.quaternion.multiply(ABOUT_FACE);
         this.stars.visible = false;
         this.air.position.z = RADIUS * 1.6;
         this.renderer.render(this.scene, this.farCamera);

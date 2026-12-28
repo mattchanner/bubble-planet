@@ -82,11 +82,36 @@ const RIGHT = CELLS.map(({ normal, directions }) => directions.map(d => directio
 
 /** Cells with a whirlpool, which turns every bullet that crosses it to its right. */
 export type Pools = ReadonlySet<number>;
-const NO_POOLS: Pools = new Set();
 
-/** One step on for a bullet: straight ahead, then turned if it lands in a whirlpool. */
-function advance({ cell, direction }: Heading, pools: Pools): Heading {
+/** The cells the moon passes over, in order: once round the equator. */
+export const ORBIT: readonly number[] = (() => {
+    const cells: number[] = [];
+    const start = cellAt('F', 0, (SIZE - 1) / 2);
+    let at: Heading = { cell: start, direction: CELLS[start].directions.findIndex(d => d.x === 1) };
+    for (let i = 0; i < LAP; i++) {
+        cells.push(at.cell);
+        at = next(at.cell, at.direction);
+    }
+    return cells;
+})();
+
+/** Everything on a planet besides its bubbles. `moon` is a place on the orbit, or null for none. */
+export interface World { readonly pools: Pools; readonly moon: number | null }
+const PLAIN: World = { pools: new Set(), moon: null };
+
+export function moonCell({ moon }: World): number | null {
+    return moon === null ? null : ORBIT[moon];
+}
+
+/** The world after a tap has played out: the moon moves on one place. */
+export function nextTurn(world: World): World {
+    return world.moon === null ? world : { ...world, moon: (world.moon + 1) % ORBIT.length };
+}
+
+/** One step on for a bullet: straight ahead, then turned if it lands in a whirlpool. The moon sends it back. */
+function advance({ cell, direction }: Heading, { pools, moon }: World): Heading {
     const to = next(cell, direction);
+    if (moon !== null && to.cell === ORBIT[moon]) return { cell, direction: RIGHT[cell][RIGHT[cell][direction]] };
     return pools.has(to.cell) ? { cell: to.cell, direction: RIGHT[to.cell][to.direction] } : to;
 }
 
@@ -100,20 +125,24 @@ export function parseLevel(faces: Partial<Record<Face, string>>): PlanetState {
     }));
 }
 
-export function parsePools(faces: Partial<Record<Face, string>>): Pools {
+export function parseWorld({ faces, moon = null }: { faces: Partial<Record<Face, string>>; moon?: number | null }): World {
+    return { pools: parsePools(faces), moon };
+}
+
+function parsePools(faces: Partial<Record<Face, string>>): Pools {
     return new Set(FACE_NAMES.flatMap(face => [...(faces[face] ?? '.........')]).flatMap((ch, cell) => (ch === 'o' ? [cell] : [])));
 }
 
 export interface PlanetBullet extends Heading { readonly id: number; stepsLeft: number }
 export interface PlanetEvent { kind: 'grow' | 'pop'; cell: number }
-export interface PlanetTrack { id: number; from: Heading; to: number; ended: boolean }
+export interface PlanetTrack { id: number; from: Heading; to: number; ended: boolean; bounced: boolean }
 
 /** The same rules as the flat game, on a surface with no edges. */
 export class PlanetSim {
     bullets: PlanetBullet[] = [];
     private nextId = 1;
 
-    constructor(public state: PlanetState, private readonly pools: Pools = NO_POOLS) {}
+    constructor(public state: PlanetState, public world: World = PLAIN) {}
 
     isClear() { return this.state.every(s => s === null); }
     isSettled() { return this.bullets.length === 0; }
@@ -130,16 +159,19 @@ export class PlanetSim {
         this.bullets = [];
         for (const bullet of moving) {
             const from = { cell: bullet.cell, direction: bullet.direction };
-            const to = advance(from, this.pools);
+            const to = advance(from, this.world);
             const hit = this.state[to.cell] !== null;
             const ended = hit || bullet.stepsLeft <= 1;
-            tracks.push({ id: bullet.id, from, to: to.cell, ended });
+            tracks.push({ id: bullet.id, from, to: to.cell, ended, bounced: to.cell === from.cell });
             if (hit) events.push(this.hit(to.cell));
             else if (!ended) survivors.push({ ...bullet, ...to, stepsLeft: bullet.stepsLeft - 1 });
         }
         this.bullets = [...survivors, ...this.bullets];
         return { tracks, events };
     }
+
+    /** Once the chain has run: whatever moves between taps, moves. */
+    endTurn() { this.world = nextTurn(this.world); }
 
     /** Runs the chain out. Returns how many bubbles popped. */
     settle(): number {
@@ -172,8 +204,8 @@ export interface Forecast {
 }
 
 /** Everything a tap would lead to, without doing it. */
-export function forecast(state: PlanetState, cell: number, pools: Pools = NO_POOLS): Forecast {
-    const sim = new PlanetSim([...state], pools);
+export function forecast(state: PlanetState, cell: number, world: World = PLAIN): Forecast {
+    const sim = new PlanetSim([...state], world);
     sim.tap(cell);
     sim.settle();
     const after = sim.state;
@@ -186,22 +218,22 @@ export function forecast(state: PlanetState, cell: number, pools: Pools = NO_POO
 }
 
 /** The cells a tapped red bubble's bullets would cross and hit, as the planet stands now. */
-export function aim(state: PlanetState, cell: number, pools: Pools = NO_POOLS): { paths: number[]; targets: number[] } {
+export function aim(state: PlanetState, cell: number, world: World = PLAIN): { paths: number[]; targets: number[] } {
     const paths: number[] = [];
     const targets: number[] = [];
     if (state[cell] !== BubbleType.Red) return { paths, targets };
     for (let d = 0; d < 4; d++) {
-        const target = firstAhead(state, { cell, direction: d }, REACH, pools, cell, paths);
+        const target = firstAhead(state, { cell, direction: d }, REACH, world, cell, paths);
         if (target !== null) targets.push(target);
     }
     return { paths, targets };
 }
 
 /** The first bubble a bullet will reach in this many steps, or null. `ignore` counts as already popped. */
-export function firstAhead(state: PlanetState, from: Heading, steps: number, pools: Pools, ignore = -1, path: number[] = []): number | null {
+export function firstAhead(state: PlanetState, from: Heading, steps: number, world: World, ignore = -1, path: number[] = []): number | null {
     let at = from;
     for (let i = 0; i < steps; i++) {
-        at = advance(at, pools);
+        at = advance(at, world);
         if (at.cell !== ignore && state[at.cell] !== null) return at.cell;
         path.push(at.cell);
     }

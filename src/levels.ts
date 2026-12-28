@@ -5,6 +5,8 @@ export interface PlanetLevel {
     readonly tip: string;
     /** Nine cells a side: b, y, g and r are bubbles, o is a whirlpool. */
     readonly faces: Partial<Record<Face, string>>;
+    /** Where on its orbit the moon starts, if there is one. No bubble may sit on the equator with it. */
+    readonly moon?: number;
     readonly par: number;
     /** Par and one or two to spare. */
     readonly taps: number;
@@ -12,6 +14,8 @@ export interface PlanetLevel {
 
 /** Where the levels with whirlpools begin. */
 export const FIRST_POOL = 14;
+/** Where the levels with a moon begin. */
+export const FIRST_MOON = 21;
 
 export const LEVELS: readonly PlanetLevel[] = [
     {
@@ -97,5 +101,33 @@ export const LEVELS: readonly PlanetLevel[] = [
     {
         name: 'Perfect storm', tip: 'Everything you have learned, all at once.',
         faces: { F: '..y...g..', R: '..ry...y.', B: '...g....o', L: 'ry.....y.', U: '...yoo..o', D: '.r...y...' }, par: 4, taps: 6,
+    },
+    {
+        name: 'Moonrise', tip: 'Bullets bounce back off the moon. Pop the red just above it.',
+        faces: { F: '.r.......', U: '.......g.' }, moon: 1, par: 1, taps: 2,
+    },
+    {
+        name: 'Moonlight', tip: 'The dashed ring shows where the moon will be after this tap.',
+        faces: { F: '......r..', R: '........r', B: '.r.......', U: '..g..y..r', D: '.y..r....' }, moon: 1, par: 2, taps: 3,
+    },
+    {
+        name: 'New moon', tip: 'The moon moves after every tap, even one that only grows a bubble.',
+        faces: { R: '.......g.', B: 'r.....g..', U: '...r.g...', D: '.....yg..' }, moon: 5, par: 2, taps: 3,
+    },
+    {
+        name: 'Bad timing', tip: 'The right tap at the wrong moment is the wrong tap.',
+        faces: { F: '......y..', B: 'r.......r', L: '........y', U: '..r.....y', D: '......y.b' }, moon: 3, par: 3, taps: 4,
+    },
+    {
+        name: 'Waxing', tip: 'If the moon is not in place yet, find something else to do first.',
+        faces: { R: '.y.....yy', B: 'r.......r', L: 'y........', U: '.r......g', D: '.r.......' }, moon: 4, par: 3, taps: 4,
+    },
+    {
+        name: 'Blue moon', tip: 'Look for a bubble on the same line, behind where the bullet starts.',
+        faces: { R: '.b....yr.', B: '........r', L: '.......r.', U: '.r.b.yr..', D: '...r...r.' }, moon: 3, par: 3, taps: 4,
+    },
+    {
+        name: 'Total eclipse', tip: 'Plan where the moon will be, not where it is.',
+        faces: { F: '..r......', B: '.g....byr', L: '......g..', U: '.......gr', D: '...g.gy.b' }, moon: 2, par: 4, taps: 6,
     },
 ];

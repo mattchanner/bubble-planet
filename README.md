@@ -6,7 +6,7 @@ Clear every bubble before you run out of taps.
 
 **Play it: https://mattchanner.github.io/bubble-planet/**
 
-A 3D offshoot of [Bubble Blast](https://github.com/mattchanner/bubble-blast-clone). Early days: twenty-one levels.
+A 3D offshoot of [Bubble Blast](https://github.com/mattchanner/bubble-blast-clone). Early days: twenty-eight levels.
 
 ## Run it
 
@@ -25,7 +25,7 @@ and writes the site to `build/`.
 - Drag to spin the planet, or use the arrow keys. Its top always stays at the top.
 - The small planet shows the side you cannot see. Tap it to go there.
 - Hint rings a good next tap in gold, or tells you if it is time to undo.
-- Turn Chase on to have the camera follow the chain.
+- The moon moves on one place after each tap. Bullets that reach it bounce straight back.
 - Three stars for clearing a level at par, two for one tap over, one beyond that. Hint and Undo cap it at two.
 - The front page's planet blooms as you clear levels. Progress is kept in your browser.
 - Add `#3` to the address to open level 3.

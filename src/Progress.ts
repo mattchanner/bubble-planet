@@ -13,7 +13,7 @@ export function starsFor(taps: number, par: number, helped: boolean): Stars {
 interface Saved { best: Record<string, number>; stars: Record<string, number>; last: string | null; sound: boolean }
 
 /** Named after the puzzle itself, so levels can be moved or renamed without losing track. */
-const idOf = (level: PlanetLevel) => Object.entries(level.faces).map(([face, cells]) => face + cells).join('');
+const idOf = (level: PlanetLevel) => Object.entries(level.faces).map(([face, cells]) => face + cells).join('') + (level.moon === undefined ? '' : `@${level.moon}`);
 
 /** What the player has done, kept in the browser. */
 export class Progress {
