@@ -26,6 +26,7 @@ and writes the site to `build/`.
 - The small planet shows the side you cannot see. Tap it to go there.
 - Hint rings a good next tap in gold, or tells you if it is time to undo.
 - Turn Chase on to have the camera follow the chain.
+- The front page's planet blooms as you clear levels. Progress is kept in your browser.
 - Add `#3` to the address to open level 3.
 
 ## Code

@@ -148,6 +148,7 @@ export class PlanetView {
     /** How far the planet is swollen by recent pops, from 0 to 1. */
     private kick = 0;
     private zoom = 1;
+    private idle = false;
     private dragging = false;
     private readonly spin = new THREE.Vector2();
     private farBox = { x: 0, y: 0, width: 1, height: 1 };
@@ -347,6 +348,13 @@ export class PlanetView {
         this.before = null;
         this.celebrating = true;
         this.wake();
+    }
+
+    /** On the front page the planet turns by itself, and there is no far side to show. */
+    setIdle(on: boolean) {
+        this.idle = on;
+        if (on) this.target = null;
+        this.resize();
     }
 
     /** Back to the view every level starts from, without unwinding any turns made since. */
@@ -586,8 +594,20 @@ export class PlanetView {
         this.renderer.setSize(w, h);
         this.camera.aspect = w / h;
         // Far enough back to fit the planet across the narrower side, clear of the text and buttons.
-        this.camera.position.set(0, 0, Math.max(53, 46 / (w / h * 1.08)));
+        this.camera.position.set(0, 0, Math.max(57, 46 / (w / h * 1.08)));
         this.camera.updateProjectionMatrix();
+        this.zoom = 1;
+        this.camera.clearViewOffset();
+        if (this.idle) {
+            // Leave room for the front page's words: beside the planet on a phone on its side, otherwise above and below.
+            if (w > h && h < 500) this.camera.setViewOffset(w, h, -w / 4, 0, w, h);
+            else if (w > h) this.zoom = 0.78;
+            else if (h < w * 1.9) this.zoom = 0.86;
+        } else if (h > w) {
+            // The shorter the phone, the closer to the hint, to leave the corner for the far side.
+            const middle = Math.min(h / 2, Math.max(135 + w * 0.46, h - w * 1.02));
+            this.camera.setViewOffset(w, h, 0, h / 2 - middle, w, h);
+        }
         const box = this.farHost.getBoundingClientRect();
         // WebGL measures up from the bottom.
         this.farBox = { x: box.left, y: h - box.bottom, width: box.width, height: box.height };
@@ -601,7 +621,11 @@ export class PlanetView {
         this.last = time;
         const moving = this.onFrame(dt);
 
-        if (this.target && !this.dragging) {
+        if (this.idle && !this.dragging) {
+            this.target = null;
+            const settle = 1 - Math.exp(-dt / 600);
+            this.pose = { yaw: this.pose.yaw + (this.calm ? 0 : dt * 0.00022), pitch: this.pose.pitch + (0.35 - this.pose.pitch) * settle };
+        } else if (this.target && !this.dragging) {
             const part = 1 - Math.exp(-dt / (this.celebrating ? 650 : this.chasing ? 420 : 170));
             this.pose = {
                 yaw: this.pose.yaw + (this.target.yaw - this.pose.yaw) * part,
@@ -659,7 +683,7 @@ export class PlanetView {
         // Always behind the planet, whichever side it is seen from.
         this.air.position.z = -RADIUS * 1.6;
         this.renderer.render(this.scene, this.camera);
-        this.drawFarSide();
+        if (!this.idle) this.drawFarSide();
         // Left alone, stop drawing altogether.
         const resting = !moving && !this.dragging && performance.now() - this.lastInput > DOZE_AFTER_MS;
         this.frame = resting ? 0 : requestAnimationFrame(this.draw);

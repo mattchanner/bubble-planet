@@ -1,8 +1,9 @@
 import { Haptics } from './Haptics';
 import { Sound } from './Sound';
 import { BubbleType } from './BubbleType';
-import { LEVELS } from './levels';
+import { FIRST_POOL, LEVELS } from './levels';
 import { hint } from './solve';
+import { Progress } from './Progress';
 import { aim, angleBetween, CELLS, forecast, parseLevel, PlanetEvent, PlanetSim, PlanetTrack, Pools, parsePools } from './Planet';
 import { PlanetView } from './PlanetView';
 import './planet.css';
@@ -17,10 +18,21 @@ const DRAG_PX = 8;
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const space = $('space');
 const view = new PlanetView(space, $('far'));
-const sound = new Sound(false);
+const progress = new Progress(safeStorage(), LEVELS);
+const sound = new Sound(!progress.soundOn);
 const haptics = new Haptics(true);
 
-let levelIndex = Math.min(LEVELS.length - 1, Math.max(0, Number(location.hash.slice(1)) - 1 || 0));
+/** Just asking for the browser's storage can fail when it is blocked. */
+function safeStorage(): Pick<Storage, 'getItem' | 'setItem'> {
+    try {
+        return localStorage;
+    } catch {
+        return { getItem: () => null, setItem: () => {} };
+    }
+}
+
+let atHome = false;
+let levelIndex = 0;
 let sim = new PlanetSim([]);
 let pools: Pools = new Set();
 let tapsLeft = 0;
@@ -50,7 +62,9 @@ const busy = () => tracks.length > 0;
 
 function start(index: number) {
     levelIndex = index;
+    leaveHome();
     window.history.replaceState(null, '', `#${index + 1}`);
+    progress.visit(index);
     const level = LEVELS[index];
     pools = parsePools(level.faces);
     sim = new PlanetSim(parseLevel(level.faces), pools);
@@ -86,12 +100,11 @@ function showHud(message?: string) {
     $('tip').textContent = message ?? (busy() ? 'Tap to speed up' : level.tip);
     $<HTMLButtonElement>('undo').disabled = busy() || history.length === 0 || sim.isClear();
     $<HTMLButtonElement>('hint').disabled = busy() || over || sim.isClear();
-    $<HTMLButtonElement>('prev').disabled = levelIndex === 0;
-    $<HTMLButtonElement>('next').disabled = levelIndex === LEVELS.length - 1;
+    $<HTMLButtonElement>('go-home').disabled = busy();
 }
 
 function tap(cell: number) {
-    if (over || busy() || tapsLeft === 0 || sim.state[cell] === null) return;
+    if (atHome || over || busy() || tapsLeft === 0 || sim.state[cell] === null) return;
     history.push({ state: [...sim.state], tapsLeft, bloomed: new Set(bloomed) });
     tapsLeft--;
     chain = 0;
@@ -176,6 +189,7 @@ function finish(won: boolean) {
     const used = level.taps - tapsLeft;
     const last = levelIndex === LEVELS.length - 1;
     if (won) {
+        progress.record(levelIndex, used);
         // The whole planet comes into flower, spreading from the last pop.
         CELLS.forEach((_, cell) => setTimeout(() => { if (over && sim.isClear()) view.addBloom(cell); }, 150 + angleBetween(lastPop, cell) * 320));
         view.celebrate();
@@ -219,7 +233,7 @@ view.onFrame = dt => {
 let shown: number | null = null;
 
 function preview(cell: number | null, lead = '') {
-    if (busy() || over) return;
+    if (atHome || busy() || over) return;
     if (cell === null || sim.state[cell] === null) {
         shown = null;
         view.clearForecast();
@@ -308,8 +322,6 @@ $('undo').onclick = $('result-undo').onclick = () => {
 };
 $('hint').onclick = showHint;
 $('restart').onclick = () => start(levelIndex);
-$('prev').onclick = () => start(levelIndex - 1);
-$('next').onclick = () => start(levelIndex + 1);
 $('result-go').onclick = () => start(sim.isClear() ? (levelIndex + 1) % LEVELS.length : levelIndex);
 $('follow').onclick = () => {
     follow = !follow;
@@ -317,6 +329,106 @@ $('follow').onclick = () => {
     if (busy()) view.setChasing(follow);
 };
 
-start(levelIndex);
+// --- Home -------------------------------------------------------------------------------
+
+/** A few friendly faces for the front page, where nothing can be popped. */
+const HOME_PLANET = parseLevel({ F: '..r......', R: '.....y...', B: 'g.....b..', L: '...r.....', U: 'b........', D: '......g..' });
+
+/** The front planet starts bare and comes into flower, a patch at a time, as levels are cleared. */
+function homeBloom(): Set<number> {
+    const share = progress.cleared() / LEVELS.length;
+    const outward = CELLS.map((_, cell) => cell).sort((a, b) => angleBetween(0, a) - angleBetween(0, b));
+    return new Set(outward.slice(0, Math.ceil(share * CELLS.length)));
+}
+
+/** Whether there is a half-played level to go back to. */
+const inPlay = () => history.length > 0 && tapsLeft > 0 && !sim.isClear();
+
+function goHome() {
+    if (busy()) return;
+    atHome = true;
+    over = false;
+    $('result').hidden = true;
+    $('chain').style.opacity = '0';
+    document.body.classList.add('home');
+    window.history.replaceState(null, '', location.pathname + location.search);
+    view.load(HOME_PLANET, homeBloom(), new Set());
+    view.setIdle(true);
+    showHome();
+    $('home').hidden = false;
+}
+
+function leaveHome() {
+    if (!atHome) return;
+    atHome = false;
+    document.body.classList.remove('home');
+    $('home').hidden = true;
+    view.setIdle(false);
+}
+
+function showHome() {
+    const cleared = progress.cleared();
+    const index = inPlay() ? levelIndex : progress.nextLevel();
+    const all = cleared === LEVELS.length;
+    $('home-line').textContent = all ? 'Every level cleared. Your planet is in full bloom!'
+        : cleared === 0 ? 'Pop bubbles, start chains and bring the planet to life.'
+            : `${cleared} of ${LEVELS.length} levels cleared. Your planet is coming to life.`;
+    $('play-word').textContent = all ? 'Play again' : cleared > 0 || inPlay() ? 'Continue' : 'Play';
+    $('play-level').textContent = `Level ${index + 1}, ${LEVELS[index].name}`;
+    $('sound').textContent = progress.soundOn ? 'Sound: on' : 'Sound: off';
+    $('sound').setAttribute('aria-pressed', String(progress.soundOn));
+}
+
+function showLevels() {
+    $('levels-count').textContent = `${progress.cleared()} of ${LEVELS.length} cleared. Gold means you matched par.`;
+    const grid = $('levels-grid');
+    grid.replaceChildren();
+    LEVELS.forEach((level, i) => {
+        if (i === FIRST_POOL) {
+            const heading = document.createElement('h3');
+            heading.textContent = 'Whirlpools';
+            grid.append(heading);
+        }
+        const best = progress.best(i);
+        const button = document.createElement('button');
+        button.textContent = String(i + 1);
+        button.className = best === null ? '' : best <= level.par ? 'par' : 'cleared';
+        button.setAttribute('aria-label', `Level ${i + 1}, ${level.name}${best === null ? '' : `, cleared in ${best}, par ${level.par}`}`);
+        button.title = level.name;
+        button.onclick = () => {
+            sound.unlock();
+            $<HTMLDialogElement>('levels').close();
+            start(i);
+        };
+        grid.append(button);
+    });
+    $<HTMLDialogElement>('levels').showModal();
+}
+
+$('go-home').onclick = goHome;
+$('play').onclick = () => {
+    sound.unlock();
+    if (inPlay()) {
+        leaveHome();
+        window.history.replaceState(null, '', `#${levelIndex + 1}`);
+        reset();
+        view.goHome();
+    } else {
+        start(progress.nextLevel());
+    }
+};
+$('open-levels').onclick = showLevels;
+$('close-levels').onclick = () => $<HTMLDialogElement>('levels').close();
+$('sound').onclick = () => {
+    progress.setSound(!progress.soundOn);
+    sound.setMuted(!progress.soundOn);
+    sound.unlock();
+    showHome();
+};
+
+// An address ending in #3 goes straight to level 3.
+const asked = Number(location.hash.slice(1));
+if (Number.isInteger(asked) && asked >= 1 && asked <= LEVELS.length) start(asked - 1);
+else goHome();
 // For trying things out in the console and in checks.
 Object.assign(window, { planet: { view, tap, busy, state: () => sim.state } });
