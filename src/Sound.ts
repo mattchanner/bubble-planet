@@ -61,6 +61,12 @@ export class Sound {
         this.tone(260, 0.14, 'triangle', 0.2, 2.2);
     }
 
+    /** A shell breaking. */
+    crack() {
+        this.tone(1400, 0.05, 'square', 0.08, 0.6);
+        this.noise(0.04, 0.12);
+    }
+
     /** A volcano going off: a low rumble under a hiss. */
     erupt() {
         this.noise(0.35, 0.16);

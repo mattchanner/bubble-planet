@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { FIRST_MOON, FIRST_POOL, FIRST_VOLCANO, LEVELS } from './levels';
+import { BubbleType, coreOf, isTough } from './BubbleType';
+import { FIRST_MOON, FIRST_POOL, FIRST_TOUGH, FIRST_VOLCANO, LEVELS } from './levels';
 import { aim, angleBetween, CELLS, cellAt, forecast, LAP, next, PlanetSim, moonCell, nextTurn, ORBIT, parseLevel, parseWorld, REACH } from './Planet';
 import { carelessWins, hint, previewWins, solve } from './solve';
 
@@ -187,6 +188,53 @@ describe('volcanoes', () => {
     });
 });
 
+describe('tough bubbles', () => {
+    const at = cellAt('F', 1, 1);
+
+    it('are written as capitals, and are bubbles to be cleared', () => {
+        const state = parseLevel({ F: 'bygrBYGR.' });
+        expect(state.slice(0, 4).map(s => isTough(s!))).toEqual([false, false, false, false]);
+        expect(state.slice(4, 8).map(s => isTough(s!))).toEqual([true, true, true, true]);
+        expect(state.slice(4, 8).map(s => coreOf(s!))).toEqual(state.slice(0, 4));
+        expect(new PlanetSim(parseLevel({ F: '....R....' })).isClear()).toBe(false);
+    });
+
+    it('lose their shell to the first hit, and are ordinary after that', () => {
+        const sim = new PlanetSim(parseLevel({ F: '....G....' }));
+        const kinds = [1, 2, 3].map(() => sim.tap(at)!.kind);
+        expect(kinds).toEqual(['crack', 'grow', 'pop']);
+    });
+
+    it('stop the bullet that cracks them, and fire none of their own', () => {
+        const sim = new PlanetSim(parseLevel({ F: '....r....', R: '...R.b...' }));
+        sim.tap(at);
+        sim.settle();
+        // The way round to the right is blocked by the shell; the blue behind it is out of reach the other way.
+        expect(sim.state[cellAt('R', 0, 1)]).toBe(BubbleType.Red);
+        expect(sim.state[cellAt('R', 2, 1)]).toBe(BubbleType.Blue);
+    });
+
+    it('take every hit when several land at once', () => {
+        // All four bullets meet on the far side: one for the shell, three to go from yellow to popped.
+        expect(forecast(parseLevel({ F: '....r....', B: '....Y....' }), at).left).toBe(0);
+        expect(forecast(parseLevel({ F: '....r....', B: '....B....' }), at)).toMatchObject({ left: 1, grows: 1, cracks: 0 });
+    });
+
+    it('are forecast to crack, apart from growing', () => {
+        expect(forecast(parseLevel({ F: '....r....', R: '....G....' }), at)).toMatchObject({ pops: 1, grows: 0, cracks: 1, left: 1 });
+        expect(forecast(parseLevel({ F: '....G....' }), at)).toMatchObject({ pops: 0, grows: 0, cracks: 1, left: 1 });
+    });
+
+    it('show no bullet paths until the shell is off', () => {
+        expect(aim(parseLevel({ F: '....R....' }), at).paths).toEqual([]);
+    });
+
+    it('cost a hit more to clear', () => {
+        expect(solve(parseLevel({ F: '....g....' }))).toHaveLength(2);
+        expect(solve(parseLevel({ F: '....G....' }))).toHaveLength(3);
+    });
+});
+
 describe('the forecast', () => {
     const start = parseLevel({ F: '....r....', R: '....r....', B: '....y....' });
 
@@ -236,13 +284,13 @@ describe('levels', () => {
         expect([1, 2]).toContain(level.taps - level.par);
     }, 20_000);
 
-    const taught = LEVELS.filter((_, i) => i >= 3 && ![FIRST_POOL, FIRST_MOON, FIRST_VOLCANO].includes(i));
-    // The first three teach, and so do the first whirlpool, moon and volcano. After that, popping whatever is red should not be enough.
+    const taught = LEVELS.filter((_, i) => i >= 3 && ![FIRST_POOL, FIRST_MOON, FIRST_VOLCANO, FIRST_TOUGH].includes(i));
+    // The first three teach, and so do the first whirlpool, moon, volcano and shell. After that, popping whatever is red should not be enough.
     it.each(taught.map(l => [l.name, l] as const))('%s needs some thought', (_, level) => {
         expect(carelessWins(parseLevel(level.faces), level.taps, parseWorld(level))).toBeLessThan(0.3);
     });
 
-    it.each([['at first', 0, FIRST_POOL], ['again with whirlpools', FIRST_POOL + 1, FIRST_MOON], ['once more with the moon', FIRST_MOON + 1, FIRST_VOLCANO], ['and with volcanoes', FIRST_VOLCANO + 1, LEVELS.length]] as const)('get harder gradually %s, and never brutal', (_, from, to) => {
+    it.each([['at first', 0, FIRST_POOL], ['again with whirlpools', FIRST_POOL + 1, FIRST_MOON], ['once more with the moon', FIRST_MOON + 1, FIRST_VOLCANO], ['with volcanoes', FIRST_VOLCANO + 1, FIRST_TOUGH], ['and with tough bubbles', FIRST_TOUGH + 1, LEVELS.length]] as const)('get harder gradually %s, and never brutal', (_, from, to) => {
         const run = LEVELS.slice(from, to);
         const wins = run.map(l => previewWins(parseLevel(l.faces), l.taps, parseWorld(l)));
         for (let i = 1; i < wins.length; i++) {
@@ -252,16 +300,28 @@ describe('levels', () => {
         expect(wins.at(-1)).toBeGreaterThan(0.2);
     });
 
-    it.each(LEVELS.slice(FIRST_POOL).map(l => [l.name, l] as const))('%s relies on its whirlpools, moon or volcanoes', (_, level) => {
+    it.each(LEVELS.filter((l, i) => i >= FIRST_POOL && (i < FIRST_TOUGH || l.moon !== undefined || /[ov]/.test(Object.values(l.faces).join('')))).map(l => [l.name, l] as const))('%s relies on its whirlpools, moon or volcanoes', (_, level) => {
         expect(solve(parseLevel(level.faces)).length).toBeGreaterThan(level.par);
     });
 
-    it.each(LEVELS.slice(FIRST_MOON, FIRST_VOLCANO).map(l => [l.name, l] as const))('%s keeps the equator clear for the moon', (_, level) => {
+    it.each(LEVELS.slice(FIRST_TOUGH).map(l => [l.name, l] as const))('%s would take fewer taps without its shells', (_, level) => {
+        const start = parseLevel(level.faces);
+        expect(start.some(s => s !== null && isTough(s))).toBe(true);
+        expect(solve(start.map(s => (s === null ? null : coreOf(s))), parseWorld(level)).length).toBeLessThan(level.par);
+    });
+
+    it('end harder than the volcanoes do, without starting over at easy', () => {
+        const feel = (i: number) => previewWins(parseLevel(LEVELS[i].faces), LEVELS[i].taps, parseWorld(LEVELS[i]));
+        expect(feel(FIRST_TOUGH + 1)).toBeLessThan(0.55);
+        expect(feel(LEVELS.length - 1)).toBeLessThan(feel(FIRST_TOUGH - 1) - 0.05);
+    });
+
+    it.each(LEVELS.filter(l => l.moon !== undefined).map(l => [l.name, l] as const))('%s keeps the equator clear for the moon', (_, level) => {
         const state = parseLevel(level.faces);
         expect(ORBIT.every(cell => state[cell] === null)).toBe(true);
     });
 
-    it.each(LEVELS.slice(FIRST_MOON + 1, FIRST_VOLCANO).map(l => [l.name, l] as const))('%s needs the moon to have moved', (_, level) => {
+    it.each(LEVELS.slice(FIRST_MOON + 1).filter(l => l.moon !== undefined).map(l => [l.name, l] as const))('%s needs the moon to have moved', (_, level) => {
         const world = parseWorld(level);
         const start = parseLevel(level.faces);
         const stuck = solve(start, world).reduce((state, cell) => (state[cell] === null ? state : [...forecast(state, cell, world).after]), start);

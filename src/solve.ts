@@ -1,7 +1,7 @@
-import { BubbleType } from './BubbleType';
+import { BubbleType, hitsToPop } from './BubbleType';
 import { forecast, PlanetSim, PlanetState, World, nextTurn } from './Planet';
 
-const hitsLeft = (state: PlanetState) => state.reduce<number>((sum, s) => sum + (s === null ? 0 : BubbleType.Red - s + 1), 0);
+const hitsLeft = (state: PlanetState) => state.reduce<number>((sum, s) => sum + (s === null ? 0 : hitsToPop(s)), 0);
 
 /** Taps that clear the planet: a wide beam search, so nearly always the fewest. */
 export function solve(start: PlanetState, world?: World, width = 150): number[] {

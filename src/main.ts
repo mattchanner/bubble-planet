@@ -1,8 +1,8 @@
 import { Haptics } from './Haptics';
 import { Sound } from './Sound';
-import { BubbleType } from './BubbleType';
+import { BubbleType, coreOf } from './BubbleType';
 import { dailyLevel, dateKey, formatDate, shareText } from './Daily';
-import { FIRST_MOON, FIRST_POOL, FIRST_VOLCANO, LEVELS, PlanetLevel } from './levels';
+import { FIRST_MOON, FIRST_POOL, FIRST_TOUGH, FIRST_VOLCANO, LEVELS, PlanetLevel } from './levels';
 import { hint } from './solve';
 import { Progress, starsFor } from './Progress';
 import { aim, angleBetween, CELLS, forecast, parseLevel, PlanetEvent, PlanetSim, PlanetTrack, parseWorld, World } from './Planet';
@@ -146,10 +146,15 @@ function tap(cell: number) {
 
 function apply(event: PlanetEvent) {
     if (event.kind === 'grow') {
-        const stage = sim.state[event.cell] as BubbleType | null;
+        const stage = sim.state[event.cell];
         // Hit twice in one step and popped by the second: the pop is on its way.
         if (stage !== null) view.grow(event.cell, stage);
-        sound.grow(stage ?? BubbleType.Red);
+        sound.grow(stage === null ? BubbleType.Red : coreOf(stage));
+        return;
+    }
+    if (event.kind === 'crack') {
+        view.crack(event.cell);
+        sound.crack();
         return;
     }
     if (event.kind === 'erupt') {
@@ -297,9 +302,9 @@ function preview(cell: number | null, lead = '', tail = '') {
         return;
     }
     shown = cell;
-    const { after, pops, grows, left } = forecast(sim.state, cell, sim.world);
+    const { after, pops, grows, cracks, left } = forecast(sim.state, cell, sim.world);
     view.showForecast(cell, aim(sim.state, cell, sim.world).paths, after);
-    const parts = [pops && `pops ${pops}`, grows && `grows ${grows}`].filter(Boolean).join(', ');
+    const parts = [pops && `pops ${pops}`, grows && `grows ${grows}`, cracks && `cracks ${cracks}`].filter(Boolean).join(', ');
     showHud(lead + (left === 0 ? 'Clears the planet!' : `${parts[0].toUpperCase()}${parts.slice(1)}. Leaves ${left}.`) + tail);
 }
 
@@ -495,7 +500,7 @@ function showHome() {
     $('sound').setAttribute('aria-pressed', String(progress.soundOn));
 }
 
-const HEADINGS = new Map([[FIRST_POOL, 'Whirlpools'], [FIRST_MOON, 'Moon'], [FIRST_VOLCANO, 'Volcanoes']]);
+const HEADINGS = new Map([[FIRST_POOL, 'Whirlpools'], [FIRST_MOON, 'Moon'], [FIRST_VOLCANO, 'Volcanoes'], [FIRST_TOUGH, 'Tough bubbles']]);
 
 function showLevels() {
     $('levels-count').textContent = `${progress.totalStars()} of ${LEVELS.length * 3} stars. Match par, without hints or undo, for all three.`;

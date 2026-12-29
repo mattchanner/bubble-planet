@@ -6,7 +6,7 @@ Clear every bubble before you run out of taps.
 
 **Play it: https://mattchanner.github.io/bubble-planet/**
 
-A 3D offshoot of [Bubble Blast](https://github.com/mattchanner/bubble-blast-clone). Early days: twenty-eight levels.
+A 3D offshoot of [Bubble Blast](https://github.com/mattchanner/bubble-blast-clone). Early days: forty-two levels.
 
 ## Run it
 
@@ -28,6 +28,7 @@ and writes the site to `build/`.
 - Hint rings a good next tap in gold, or tells you if it is time to undo.
 - The moon moves on one place after each tap. Bullets that reach it bounce straight back.
 - Volcanoes swallow bullets. The first to hit one after each tap makes it erupt, sending out four of its own.
+- Tough bubbles have a shell on. The first hit only cracks it off; after that they are ordinary bubbles.
 - The daily planet is the same for everyone, and gets harder from Monday to Sunday. Clear it on days in a row to build a streak.
 - Three stars for clearing a level at par, two for one tap over, one beyond that. Hint and Undo cap it at two.
 - The front page's planet blooms as you clear levels. Progress is kept in your browser.

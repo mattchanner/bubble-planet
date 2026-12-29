@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BubbleType } from './BubbleType';
+import { BubbleType, coreOf, isTough, Stage } from './BubbleType';
 import { CELLS, firstAhead, moonCell, next, nextTurn, ORBIT, PlanetBullet, PlanetState, PlanetTrack, SIZE, Vec, World } from './Planet';
 
 const INK = 0x1b1145;
@@ -106,7 +106,22 @@ function swirlTexture() {
     return texture;
 }
 
-interface BubbleView { group: THREE.Group; body: THREE.Mesh<THREE.BufferGeometry, THREE.MeshToonMaterial>; face: THREE.Group; mouths: THREE.Mesh[]; type: BubbleType; radius: number; squash: number; worried: boolean; halo: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; hinted: boolean; forecast: BubbleType | 'pop' | null }
+/** A broken eggshell: the bottom of a ball, up to a jagged edge. */
+function eggshell() {
+    const teeth = 9;
+    const shell = new THREE.SphereGeometry(1, teeth * 4, 10, 0, Math.PI * 2, Math.PI * 0.6, Math.PI * 0.4);
+    const at = shell.getAttribute('position');
+    for (let i = 0; i <= teeth * 4; i++) {
+        // The first ring of points is the edge. Each tooth goes up and down over four of them.
+        const angle = Math.PI * (0.6 - 0.14 * (1 - Math.abs(i % 4 - 2) / 2));
+        const round = i / (teeth * 4) * Math.PI * 2;
+        at.setXYZ(i, -Math.cos(round) * Math.sin(angle), Math.cos(angle), Math.sin(round) * Math.sin(angle));
+    }
+    shell.computeVertexNormals();
+    return shell;
+}
+
+interface BubbleView { group: THREE.Group; shell: THREE.Group; body: THREE.Mesh<THREE.BufferGeometry, THREE.MeshToonMaterial>; face: THREE.Group; mouths: THREE.Mesh[]; stage: Stage; radius: number; squash: number; worried: boolean; halo: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; hinted: boolean; forecast: Stage | 'pop' | null }
 interface Particle { mesh: THREE.Mesh; velocity: THREE.Vector3; age: number }
 
 /** Draws the planet. Knows nothing of the rules: it is told what happened. */
@@ -140,6 +155,9 @@ export class PlanetView {
 
     private readonly ball = new THREE.SphereGeometry(1, 28, 20);
     private readonly bead = new THREE.SphereGeometry(1, 12, 8);
+    private readonly egg = eggshell();
+    private readonly chip = new THREE.TetrahedronGeometry(1);
+    private readonly eggWhite: THREE.MeshToonMaterial;
     private readonly shades: THREE.DataTexture;
     private readonly outline = new THREE.MeshBasicMaterial({ color: INK, side: THREE.BackSide });
     private readonly glow = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.BackSide });
@@ -170,6 +188,7 @@ export class PlanetView {
         // Three flat bands of light, for a cartoon look.
         this.shades = new THREE.DataTexture(new Uint8Array([150, 215, 255]), 3, 1, THREE.RedFormat);
         this.shades.needsUpdate = true;
+        this.eggWhite = new THREE.MeshToonMaterial({ color: 0xfff4dc, gradientMap: this.shades, side: THREE.DoubleSide });
         this.renderer.setPixelRatio(Math.min(2, devicePixelRatio));
         host.appendChild(this.renderer.domElement);
         this.scene.add(new THREE.AmbientLight(0xffffff, 1.5));
@@ -222,10 +241,28 @@ export class PlanetView {
 
     // --- What happened ------------------------------------------------------------------
 
-    grow(cell: number, stage: BubbleType) {
+    grow(cell: number, stage: Stage) {
         const b = this.bubbles.get(cell)!;
-        b.type = stage;
+        b.stage = stage;
         b.squash = 1;
+    }
+
+    /** Breaks a bubble's shell off. */
+    crack(cell: number) {
+        const b = this.bubbles.get(cell)!;
+        b.stage = coreOf(b.stage);
+        b.squash = 1;
+        const out = v3(CELLS[cell].centre).normalize();
+        for (let i = 0; i < 10; i++) {
+            const mesh = new THREE.Mesh(this.chip, this.eggWhite);
+            mesh.position.copy(b.group.position);
+            mesh.quaternion.random();
+            mesh.scale.setScalar(0.14 + Math.random() * 0.12);
+            const velocity = new THREE.Vector3().randomDirection().multiplyScalar(3).addScaledVector(out, 2.5);
+            this.particles.push({ mesh, velocity, age: 0 });
+            this.planet.add(mesh);
+        }
+        this.wake();
     }
 
     /** `chain` is how many pops came before this one: later pops are bigger. */
@@ -235,7 +272,7 @@ export class PlanetView {
         const b = this.bubbles.get(cell)!;
         this.planet.remove(b.group);
         this.bubbles.delete(cell);
-        const material = new THREE.MeshBasicMaterial({ color: colourOf(b.type) });
+        const material = new THREE.MeshBasicMaterial({ color: colourOf(coreOf(b.stage)) });
         const out = v3(CELLS[cell].centre).normalize();
         for (let i = 0; i < 12 + power * 14; i++) {
             const mesh = new THREE.Mesh(this.bead, material);
@@ -379,7 +416,7 @@ export class PlanetView {
         }
         for (const [at, b] of this.bubbles) {
             const stage = after[at];
-            if (stage === b.type) continue;
+            if (stage === b.stage) continue;
             b.worried = true;
             // The tapped bubble keeps its size when it would pop, so it stays under the pointer.
             if (stage !== null) b.forecast = stage;
@@ -518,7 +555,7 @@ export class PlanetView {
     private onScreen(b: BubbleView) {
         const at = b.group.position.clone().applyMatrix4(this.planet.matrixWorld);
         // Its full size, even while it is still growing in.
-        const side = at.clone().setX(at.x + Math.max(b.radius, RADII[b.type])).project(this.camera);
+        const side = at.clone().setX(at.x + Math.max(b.radius, RADII[coreOf(b.stage)])).project(this.camera);
         at.project(this.camera);
         const { clientWidth: w, clientHeight: h } = this.host;
         return { x: (at.x + 1) / 2 * w, y: (1 - at.y) / 2 * h, radius: (side.x - at.x) / 2 * w };
@@ -568,9 +605,9 @@ export class PlanetView {
         return onPlanet(t < 0.5 ? from.lerp(edge, t * 2) : edge.lerp(v3(to.centre), t * 2 - 1), 0.42);
     }
 
-    private addBubble(cell: number, type: BubbleType) {
+    private addBubble(cell: number, stage: Stage) {
         const group = new THREE.Group();
-        const material = new THREE.MeshToonMaterial({ color: colourOf(type), gradientMap: this.shades });
+        const material = new THREE.MeshToonMaterial({ color: colourOf(coreOf(stage)), gradientMap: this.shades });
         const body = new THREE.Mesh<THREE.BufferGeometry, THREE.MeshToonMaterial>(this.ball, material);
         body.userData.cell = cell;
         const rim = new THREE.Mesh(this.ball, this.outline);
@@ -601,9 +638,16 @@ export class PlanetView {
         gasp.scale.set(0.13, 0.17, 0.05);
         face.add(smile, gasp);
 
-        group.add(halo, rim, body, shine, face);
+        const shell = new THREE.Group();
+        const shellRim = new THREE.Mesh(this.egg, this.outline);
+        shellRim.scale.setScalar(1.23);
+        const white = new THREE.Mesh(this.egg, this.eggWhite);
+        white.scale.setScalar(1.14);
+        shell.add(shellRim, white);
+
+        group.add(halo, rim, body, shine, face, shell);
         this.planet.add(group);
-        this.bubbles.set(cell, { group, body, face, mouths: [smile, gasp], type, radius: 0.01, squash: 0, worried: false, halo, hinted: false, forecast: null });
+        this.bubbles.set(cell, { group, body, face, shell, mouths: [smile, gasp], stage, radius: 0.01, squash: 0, worried: false, halo, hinted: false, forecast: null });
     }
 
     private makeBullet() {
@@ -783,9 +827,10 @@ export class PlanetView {
         const upright = this.planet.quaternion.clone().invert();
         const ease = 1 - Math.exp(-dt / 70);
         for (const [cell, b] of this.bubbles) {
-            const looks = typeof b.forecast === 'number' ? b.forecast : b.type;
-            b.radius += (RADII[looks] * (b.forecast === 'pop' ? 0.45 : 1) - b.radius) * ease;
-            b.body.material.color.copy(COLOURS[looks]);
+            const looks = typeof b.forecast === 'number' ? b.forecast : b.stage;
+            b.shell.visible = isTough(looks);
+            b.radius += (RADII[coreOf(looks)] * (b.forecast === 'pop' ? 0.45 : 1) - b.radius) * ease;
+            b.body.material.color.copy(COLOURS[coreOf(looks)]);
             b.halo.visible = b.hinted || typeof b.forecast === 'number';
             b.halo.material = b.hinted ? this.gold : this.glow;
             b.halo.scale.setScalar(b.hinted ? 1.36 + (this.calm ? 0 : Math.sin(time / 160) * 0.08) : 1.24);

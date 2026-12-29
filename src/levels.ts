@@ -3,7 +3,7 @@ import { Face } from './Planet';
 export interface PlanetLevel {
     readonly name: string;
     readonly tip: string;
-    /** Nine cells a side: b, y, g and r are bubbles, o is a whirlpool, v is a volcano. */
+    /** Nine cells a side: b, y, g and r are bubbles, in capitals if they have a shell on, o is a whirlpool, v is a volcano. */
     readonly faces: Partial<Record<Face, string>>;
     /** Where on its orbit the moon starts, if there is one. No bubble may sit on the equator with it. */
     readonly moon?: number;
@@ -18,6 +18,8 @@ export const FIRST_POOL = 14;
 export const FIRST_MOON = 21;
 /** Where the levels with volcanoes begin. */
 export const FIRST_VOLCANO = 28;
+/** Where the levels with tough bubbles begin. */
+export const FIRST_TOUGH = 35;
 
 export const LEVELS: readonly PlanetLevel[] = [
     {
@@ -159,5 +161,33 @@ export const LEVELS: readonly PlanetLevel[] = [
     {
         name: 'Big bang', tip: 'Every volcano you can reach is worth four bullets.',
         faces: { F: '...b.....', R: '..v..vg..', B: 'g.gybb.r.', L: 'y........', U: '.vy.....v', D: '...gyb...' }, par: 4, taps: 6,
+    },
+    {
+        name: 'Eggshell', tip: 'The first hit only cracks a shell. After that it is an ordinary bubble.',
+        faces: { F: '....r....', R: '....R....' }, par: 2, taps: 3,
+    },
+    {
+        name: 'Hard-boiled', tip: 'A shell stops a bullet. Spend a weak one on it, not your best.',
+        faces: { F: '....b...r', R: '....r....', L: '....y....', U: '........g', D: '....RG.r.' }, par: 3, taps: 4,
+    },
+    {
+        name: 'Thick skin', tip: 'A shell gives nothing back until it is off, so crack it early.',
+        faces: { F: '....R....', B: 'r........', L: '.R.....g.', U: '.....G...', D: '..g.g.rr.' }, par: 3, taps: 4,
+    },
+    {
+        name: 'Shellfish', tip: 'A whirlpool may reach a shell that nothing else can.',
+        faces: { F: '.r..y....', R: '.R...g...', B: 'goR......', L: '..r......', U: 'g.....Rb.', D: 'o........' }, par: 3, taps: 4,
+    },
+    {
+        name: 'Dark side', tip: 'A bullet off the moon can crack a shell from behind.',
+        faces: { F: 'r........', R: '.R.......', B: '..b......', L: 'r......R.', U: '..y......', D: '....Yr.g.' }, moon: 6, par: 3, taps: 4,
+    },
+    {
+        name: 'Pressure cooker', tip: 'An eruption can crack one shell and set off the next.',
+        faces: { F: '.....vg.y', R: '....Y...y', B: '..v..y...', L: 'r...y....', U: 'y.R.....R', D: '......g..' }, par: 3, taps: 4,
+    },
+    {
+        name: 'Tough as they come', tip: 'Two spare taps, and you may want them both.',
+        faces: { F: 'y........', R: '.b.....ov', B: '........y', L: '..g.v.G.r', U: '.....rgYy', D: '...G...g.' }, par: 4, taps: 6,
     },
 ];

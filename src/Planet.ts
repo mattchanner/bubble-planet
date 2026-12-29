@@ -1,4 +1,4 @@
-import { BubbleType } from './BubbleType';
+import { BubbleType, coreOf, isTough, Stage } from './BubbleType';
 
 /** Cells along each edge of the cube. */
 export const SIZE = 3;
@@ -121,12 +121,13 @@ function advance({ cell, direction }: Heading, { pools, moon }: World): Heading 
 }
 
 /** Stage per cell, or null where empty. */
-export type PlanetState = Array<BubbleType | null>;
+export type PlanetState = Array<Stage | null>;
 
 export function parseLevel(faces: Partial<Record<Face, string>>): PlanetState {
     return FACE_NAMES.flatMap(face => [...(faces[face] ?? '.........')].map(ch => {
-        const stage = 'bygr'.indexOf(ch);
-        return stage < 0 ? null : stage as BubbleType;
+        // Capitals have a shell on.
+        const stage = 'bygrBYGR'.indexOf(ch);
+        return stage < 0 ? null : stage;
     }));
 }
 
@@ -139,7 +140,7 @@ function cellsMarked(faces: Partial<Record<Face, string>>, mark: string): Readon
 }
 
 export interface PlanetBullet extends Heading { readonly id: number; stepsLeft: number }
-export interface PlanetEvent { kind: 'grow' | 'pop' | 'erupt'; cell: number }
+export interface PlanetEvent { kind: 'crack' | 'grow' | 'pop' | 'erupt'; cell: number }
 export interface PlanetTrack { id: number; from: Heading; to: number; ended: boolean; bounced: boolean }
 
 /** The same rules as the flat game, on a surface with no edges. */
@@ -198,6 +199,10 @@ export class PlanetSim {
 
     private hit(cell: number): PlanetEvent {
         const stage = this.state[cell]!;
+        if (isTough(stage)) {
+            this.state[cell] = coreOf(stage);
+            return { kind: 'crack', cell };
+        }
         if (stage !== BubbleType.Red) {
             this.state[cell] = stage + 1;
             return { kind: 'grow', cell };
@@ -220,6 +225,8 @@ export interface Forecast {
     readonly pops: number;
     /** Bubbles that end up bigger but do not pop. */
     readonly grows: number;
+    /** Bubbles that only lose their shell. */
+    readonly cracks: number;
     readonly left: number;
 }
 
@@ -232,7 +239,8 @@ export function forecast(state: PlanetState, cell: number, world: World = PLAIN)
     return {
         after,
         pops: state.filter((s, i) => s !== null && after[i] === null).length,
-        grows: state.filter((s, i) => after[i] !== null && after[i] !== s).length,
+        grows: state.filter((s, i) => s !== null && after[i] !== null && coreOf(after[i]!) !== coreOf(s)).length,
+        cracks: state.filter((s, i) => s !== null && isTough(s) && after[i] === coreOf(s)).length,
         left: after.filter(s => s !== null).length,
     };
 }
