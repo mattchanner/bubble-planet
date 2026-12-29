@@ -475,5 +475,9 @@ $('sound').onclick = () => {
 const asked = Number(location.hash.slice(1));
 if (Number.isInteger(asked) && asked >= 1 && asked <= LEVELS.length) start(asked - 1);
 else goHome();
+// Lets the game start offline after the first visit. Only built sites have one.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+    window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(() => {}); });
+}
 // For trying things out in the console and in checks.
 Object.assign(window, { planet: { view, tap, busy, state: () => sim.state, world: () => sim.world, shown: () => shown } });

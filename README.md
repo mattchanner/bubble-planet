@@ -29,6 +29,7 @@ and writes the site to `build/`.
 - Volcanoes swallow bullets. The first to hit one after each tap makes it erupt, sending out four of its own.
 - Three stars for clearing a level at par, two for one tap over, one beyond that. Hint and Undo cap it at two.
 - The front page's planet blooms as you clear levels. Progress is kept in your browser.
+- After one visit it works offline, and can be added to a phone's home screen.
 - Add `#3` to the address to open level 3.
 
 ## Code
