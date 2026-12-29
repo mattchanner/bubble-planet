@@ -531,7 +531,26 @@ export class PlanetView {
         return this.ray.intersectObjects(this.spots, false)[0]?.object.userData.cell !== cell;
     }
 
-    /** Where a cell is on the page, for tests. */
+    /** The nearest bubble in sight that way on the page (x right, y down) from a cell, or from the middle. */
+    bubbleTowards(from: number | null, dx: number, dy: number): number | null {
+        const { clientWidth: w, clientHeight: h } = this.host;
+        const [x, y] = from === null ? [w / 2, h / 2] : this.pointOf(from);
+        let nearest: number | null = null;
+        let least = Infinity;
+        for (const cell of this.bubbles.keys()) {
+            if (cell === from || this.isHidden(cell)) continue;
+            const [ax, ay] = this.pointOf(cell);
+            const ahead = (ax - x) * dx + (ay - y) * dy;
+            const aside = Math.abs((ax - x) * dy) + Math.abs((ay - y) * dx);
+            // With nothing picked yet, any will do.
+            if (from !== null && ahead <= aside * 0.4) continue;
+            const cost = from === null ? Math.hypot(ax - x, ay - y) : ahead + aside * 2;
+            if (cost < least) [nearest, least] = [cell, cost];
+        }
+        return nearest;
+    }
+
+    /** Where a cell is on the page. */
     pointOf(cell: number): [number, number] {
         const at = onPlanet(v3(CELLS[cell].centre), 0.4).applyQuaternion(this.planet.quaternion).project(this.camera);
         return [(at.x + 1) / 2 * this.host.clientWidth, (1 - at.y) / 2 * this.host.clientHeight];

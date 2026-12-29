@@ -23,6 +23,7 @@ and writes the site to `build/`.
 - Whirlpools turn any bullet that crosses them to its right.
 - Bullets fly half way round, as far as the spot exactly opposite.
 - Drag to spin the planet, or use the arrow keys. Its top always stays at the top.
+- Or play by keyboard: W, A, S and D pick a bubble, Enter pops it, and H, U and R are Hint, Undo and Restart.
 - The small planet shows the side you cannot see. Tap it to go there.
 - Hint rings a good next tap in gold, or tells you if it is time to undo.
 - The moon moves on one place after each tap. Bullets that reach it bounce straight back.

@@ -378,7 +378,32 @@ space.addEventListener('pointercancel', release);
 
 window.addEventListener('keydown', e => {
     const turn = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
-    if (turn) view.quarterTurn(turn[0], turn[1]);
+    if (turn) {
+        view.quarterTurn(turn[0], turn[1]);
+        return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey || atHome) return;
+    const key = e.key.toLowerCase();
+    const press = { h: 'hint', u: 'undo', r: 'restart' }[key];
+    if (press) {
+        // The buttons know when they are not to be used.
+        $<HTMLButtonElement>(press).click();
+        return;
+    }
+    if (over || busy()) return;
+    const way = { w: [0, -1], a: [-1, 0], s: [0, 1], d: [1, 0] }[key];
+    if (way) {
+        const cell = view.bubbleTowards(shown !== null && !view.isHidden(shown) ? shown : null, way[0], way[1]);
+        if (cell === null) return;
+        // Or Enter would press whichever button was used last.
+        (document.activeElement as HTMLElement | null)?.blur();
+        preview(cell, '', ' Press Enter to go.');
+        view.ring(cell);
+    } else if ((key === 'enter' || key === ' ') && !(document.activeElement instanceof HTMLButtonElement) && shown !== null) {
+        e.preventDefault();
+        sound.unlock();
+        tap(shown);
+    }
 });
 
 $('far').onclick = () => {
