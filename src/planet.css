@@ -121,7 +121,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 #result button { width: 100%; }
 #result-go { padding: 16px; background: #ffd23f; color: #1b1145; font-size: 1.6rem; }
 #result-go:hover:not(:disabled) { background: #ffe27a; }
-#result-undo { margin-top: 10px; font-size: 1.1rem; }
+#result-share, #result-undo { margin-top: 10px; font-size: 1.1rem; }
 @keyframes arrive { from { transform: scale(0.8); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { #result { animation: none; } }
 
@@ -162,6 +162,9 @@ button:disabled { opacity: 0.45; cursor: default; }
 }
 .home-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: min(100%, 340px); pointer-events: auto; }
 #play { grid-column: 1 / -1; display: grid; gap: 2px; padding: 13px 18px; border-radius: 24px; background: #ffd23f; color: #1b1145; }
+#daily { grid-column: 1 / -1; display: grid; gap: 1px; padding: 10px 18px; }
+#daily b { font-size: 1.25rem; font-weight: 600; line-height: 1.15; }
+#daily span { font-size: 0.95rem; font-weight: 500; opacity: 0.85; }
 #play:hover { background: #ffe27a; }
 #play b { font-size: 1.7rem; font-weight: 700; line-height: 1.1; }
 #play span { font-size: 1rem; font-weight: 500; }

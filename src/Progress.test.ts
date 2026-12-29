@@ -101,3 +101,30 @@ describe('progress', () => {
         expect(progress.best(0)).toBe(1);
     });
 });
+
+describe('daily progress', () => {
+    it('keeps the best result for each day, apart from the levels', () => {
+        const storage = fakeStorage();
+        const progress = new Progress(storage, LEVELS);
+        expect(progress.daily('2026-12-29')).toBeNull();
+        progress.recordDaily('2026-12-29', 5, 1);
+        progress.recordDaily('2026-12-29', 3, 2);
+        progress.recordDaily('2026-12-29', 4, 1);
+        expect(new Progress(storage, LEVELS).daily('2026-12-29')).toEqual({ taps: 3, stars: 2 });
+        expect(progress.cleared()).toBe(0);
+    });
+
+    it('counts days in a row, giving until midnight for today', () => {
+        const progress = new Progress(fakeStorage(), LEVELS);
+        for (const day of ['2026-12-27', '2026-12-30', '2026-12-31', '2027-01-01']) progress.recordDaily(day, 3, 3);
+        expect(progress.streak('2027-01-01')).toBe(3);
+        expect(progress.streak('2027-01-02')).toBe(3);
+        expect(progress.streak('2027-01-03')).toBe(0);
+    });
+
+    it('ignores damaged results', () => {
+        const progress = new Progress(fakeStorage({ 'bubble-planet': JSON.stringify({ daily: { '2026-12-29': 'x', '2026-12-28': { taps: 3, stars: 3 } } }) }), LEVELS);
+        expect(progress.daily('2026-12-29')).toBeNull();
+        expect(progress.streak('2026-12-29')).toBe(1);
+    });
+});

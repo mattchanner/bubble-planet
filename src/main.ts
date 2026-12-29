@@ -1,7 +1,8 @@
 import { Haptics } from './Haptics';
 import { Sound } from './Sound';
 import { BubbleType } from './BubbleType';
-import { FIRST_MOON, FIRST_POOL, FIRST_VOLCANO, LEVELS } from './levels';
+import { dailyLevel, dateKey, formatDate, shareText } from './Daily';
+import { FIRST_MOON, FIRST_POOL, FIRST_VOLCANO, LEVELS, PlanetLevel } from './levels';
 import { hint } from './solve';
 import { Progress, starsFor } from './Progress';
 import { aim, angleBetween, CELLS, forecast, parseLevel, PlanetEvent, PlanetSim, PlanetTrack, parseWorld, World } from './Planet';
@@ -39,6 +40,9 @@ function safeStorage(): Pick<Storage, 'getItem' | 'setItem'> {
 
 let atHome = false;
 let levelIndex = 0;
+let level: PlanetLevel = LEVELS[0];
+/** The date of the daily planet being played, or null for an ordinary level. */
+let day: string | null = null;
 let sim = new PlanetSim([]);
 let tapsLeft = 0;
 let bloomed = new Set<number>();
@@ -68,10 +72,27 @@ const busy = () => tracks.length > 0;
 
 function start(index: number) {
     levelIndex = index;
-    leaveHome();
-    window.history.replaceState(null, '', `#${index + 1}`);
+    level = LEVELS[index];
+    day = null;
     progress.visit(index);
-    const level = LEVELS[index];
+    begin();
+}
+
+function startDaily() {
+    day = dateKey(new Date());
+    level = dailyLevel(day);
+    begin();
+}
+
+/** Puts the address in step with what is being played. */
+function showAddress() {
+    window.history.replaceState(null, '', day ? '#daily' : `#${levelIndex + 1}`);
+}
+
+/** Plays the level from the top. */
+function begin() {
+    leaveHome();
+    showAddress();
     sim = new PlanetSim(parseLevel(level.faces), parseWorld(level));
     tapsLeft = level.taps;
     bloomed = new Set();
@@ -96,9 +117,8 @@ function reset() {
 }
 
 function showHud(message?: string) {
-    const level = LEVELS[levelIndex];
     const left = sim.state.filter(s => s !== null).length;
-    $('name').textContent = `${levelIndex + 1}. ${level.name}`;
+    $('name').textContent = day ? level.name : `${levelIndex + 1}. ${level.name}`;
     $('left').textContent = `Par ${level.par}, ${left} ${left === 1 ? 'bubble' : 'bubbles'} left`;
     $('taps').textContent = String(tapsLeft);
     $('taps-label').textContent = tapsLeft === 1 ? 'tap left' : 'taps left';
@@ -194,6 +214,9 @@ function afterChange() {
     else if (tapsLeft === 0) finish(false);
 }
 
+/** What the Share button sends. */
+let sharing = '';
+
 /** Three stars, the first `count` of them lit. */
 function starRow(count: number): HTMLElement[] {
     return [1, 2, 3].map(n => {
@@ -207,12 +230,14 @@ function starRow(count: number): HTMLElement[] {
 function finish(won: boolean) {
     over = true;
     $<HTMLButtonElement>('hint').disabled = true;
-    const level = LEVELS[levelIndex];
     const used = level.taps - tapsLeft;
     const last = levelIndex === LEVELS.length - 1;
+    const date = day;
     const stars = won ? starsFor(used, level.par, helped) : 0;
     if (won) {
-        progress.record(levelIndex, used, starsFor(used, level.par, helped));
+        const earned = starsFor(used, level.par, helped);
+        if (date) progress.recordDaily(date, used, earned);
+        else progress.record(levelIndex, used, earned);
         // The whole planet comes into flower, spreading from the last pop.
         CELLS.forEach((_, cell) => setTimeout(() => { if (over && sim.isClear()) view.addBloom(cell); }, 150 + angleBetween(lastPop, cell) * 320));
         view.celebrate();
@@ -226,6 +251,9 @@ function finish(won: boolean) {
         const left = sim.state.filter(s => s !== null).length;
         $('result').classList.toggle('lost', !won);
         $('result-undo').hidden = won;
+        $('result-share').hidden = !(won && date);
+        $('result-share').textContent = 'Share result';
+        if (won && date) sharing = shareText({ date, stars: starsFor(used, level.par, helped), taps: used, par: level.par, chain: bestChain, streak: progress.streak(date), url: `${location.origin}${location.pathname}#daily` });
         $('result-stars').hidden = !won;
         $('result-stars').replaceChildren(...starRow(stars));
         $('result-stars').setAttribute('aria-label', `${stars} of 3 stars`);
@@ -235,7 +263,7 @@ function finish(won: boolean) {
         $('result-text').textContent = won
             ? `${used} ${used === 1 ? 'tap' : 'taps'}, par ${level.par}. Longest chain ${bestChain}.`
             : `${left} ${left === 1 ? 'bubble' : 'bubbles'} left. It can be done in ${level.par} ${level.par === 1 ? 'tap' : 'taps'}.`;
-        $('result-go').textContent = !won ? 'Try again' : last ? 'Back to the first planet' : 'Next planet';
+        $('result-go').textContent = !won ? 'Try again' : day ? 'Home' : last ? 'Back to the first planet' : 'Next planet';
         $('result').hidden = false;
         $('result-go').focus({ preventScroll: true });
         view.wake();
@@ -366,8 +394,26 @@ $('undo').onclick = $('result-undo').onclick = () => {
     reset();
 };
 $('hint').onclick = showHint;
-$('restart').onclick = () => start(levelIndex);
-$('result-go').onclick = () => start(sim.isClear() ? (levelIndex + 1) % LEVELS.length : levelIndex);
+$('restart').onclick = begin;
+$('result-go').onclick = () => {
+    if (!sim.isClear()) begin();
+    else if (day) goHome();
+    else start((levelIndex + 1) % LEVELS.length);
+};
+$('result-share').onclick = async () => {
+    try {
+        // Phones have a sheet for this. Elsewhere, copy it ready to paste.
+        if ('share' in navigator && matchMedia('(pointer: coarse)').matches) {
+            await navigator.share({ text: sharing });
+        } else {
+            await navigator.clipboard.writeText(sharing);
+            $('result-share').textContent = 'Copied, ready to paste';
+        }
+    } catch (e) {
+        // Closing the sheet counts as a failure too, and needs no comment.
+        if ((e as Error).name !== 'AbortError') $('result-share').textContent = 'Could not share from here';
+    }
+};
 
 // --- Home -------------------------------------------------------------------------------
 
@@ -414,7 +460,12 @@ function showHome() {
         : cleared === 0 ? 'Pop bubbles, start chains and bring the planet to life.'
             : `${cleared} of ${LEVELS.length} levels cleared, ${progress.totalStars()} of ${LEVELS.length * 3} stars.`;
     $('play-word').textContent = all ? 'Play again' : cleared > 0 || inPlay() ? 'Continue' : 'Play';
-    $('play-level').textContent = `Level ${index + 1}, ${LEVELS[index].name}`;
+    $('play-level').textContent = inPlay() && day ? `Daily planet, ${level.name}` : `Level ${index + 1}, ${LEVELS[index].name}`;
+    const today = dateKey(new Date());
+    const done = progress.daily(today);
+    const streak = progress.streak(today);
+    $('daily-line').textContent = (done ? `${'★'.repeat(done.stars)}${'☆'.repeat(3 - done.stars)} today` : formatDate(today))
+        + (streak > 1 ? `, ${streak}-day streak` : '');
     $('sound').textContent = progress.soundOn ? 'Sound: on' : 'Sound: off';
     $('sound').setAttribute('aria-pressed', String(progress.soundOn));
 }
@@ -451,16 +502,23 @@ function showLevels() {
 }
 
 $('go-home').onclick = goHome;
+/** Goes back to the half-played level. */
+function resume() {
+    leaveHome();
+    showAddress();
+    reset();
+    view.goHome();
+}
+
 $('play').onclick = () => {
     sound.unlock();
-    if (inPlay()) {
-        leaveHome();
-        window.history.replaceState(null, '', `#${levelIndex + 1}`);
-        reset();
-        view.goHome();
-    } else {
-        start(progress.nextLevel());
-    }
+    if (inPlay()) resume();
+    else start(progress.nextLevel());
+};
+$('daily').onclick = () => {
+    sound.unlock();
+    if (inPlay() && day === dateKey(new Date())) resume();
+    else startDaily();
 };
 $('open-levels').onclick = showLevels;
 $('close-levels').onclick = () => $<HTMLDialogElement>('levels').close();
@@ -473,7 +531,8 @@ $('sound').onclick = () => {
 
 // An address ending in #3 goes straight to level 3.
 const asked = Number(location.hash.slice(1));
-if (Number.isInteger(asked) && asked >= 1 && asked <= LEVELS.length) start(asked - 1);
+if (location.hash === '#daily') startDaily();
+else if (Number.isInteger(asked) && asked >= 1 && asked <= LEVELS.length) start(asked - 1);
 else goHome();
 // Lets the game start offline after the first visit. Only built sites have one.
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
